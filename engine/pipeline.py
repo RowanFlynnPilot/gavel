@@ -635,7 +635,8 @@ def upgrade_boardbook_from_recordings(cfg: InstanceConfig, source_key: str,
 
     upgraded = []
     for vid_id, info in candidates:
-        video = bb_adapter.match_recording(info, district_videos)
+        video = bb_adapter.match_recording(
+            info, district_videos, bb_adapter.others_that_day(state.get("processed", {}), vid_id, info))
         if not video:
             continue
         print(f"   [match] {info['title']} -> {video['id']} ({video['title'][:60]})")

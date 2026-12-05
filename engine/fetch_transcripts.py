@@ -291,7 +291,8 @@ def find_boardbook_video_matches(cfg: InstanceConfig) -> list[dict]:
                     info = {"title": f"{m.get('title', '')} - {d.strftime('%Y-%m-%d')}"}
                 except ValueError:
                     continue
-            v = bb_adapter.match_recording(info, videos)
+            v = bb_adapter.match_recording(
+                info, videos, bb_adapter.others_that_day(state, m["id"], {**info, "source": jur.key}))
             if v:
                 out.append({"id": m["id"], "fetch_id": v["id"],
                             "title": m.get("title") or m["id"]})

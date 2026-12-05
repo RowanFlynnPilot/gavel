@@ -47,6 +47,18 @@ class TranscriptAuthError(Exception):
         super().__init__(f"[{jurisdiction}] transcript auth failure: {detail}")
 
 
+class ClaudeAccountError(Exception):
+    """The Anthropic account refused a call for a reason no retry or later
+    meeting can change: it is out of credit, or the key was rejected. Every
+    call fails until a person acts, so the first refusal ends Claude calls for
+    the rest of the process and is recorded for the operator (engine.account)."""
+
+    def __init__(self, reason: str, detail: str):
+        self.reason = reason
+        self.detail = detail
+        super().__init__(f"Claude refused the call ({reason}): {detail}")
+
+
 class TruncatedResponseError(Exception):
     """Claude stopped at max_tokens. Every prompt here asks for one JSON
     object, and a cut-off object is unusable: before this error existed the

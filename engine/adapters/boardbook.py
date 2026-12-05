@@ -127,10 +127,56 @@ def fetch_agenda(agendas_cfg: dict, meeting_id: str) -> dict:
     }
 
 
-def match_recording(info: dict, videos: list[dict]) -> dict | None:
+def _mtype(t: str) -> str:
+    t = t.lower()
+    if "special" in t:
+        return "special"
+    if "workshop" in t:
+        return "workshop"
+    if "annual" in t or "budget hearing" in t:
+        return "annual"
+    # BoardBook says "Committee of the Whole"; the channel titles it
+    # "Ed/Op Committee Meeting" — both are the committee meeting.
+    if "committee" in t or "ed/op" in t:
+        return "committee"
+    # "Public Meeting" entries are hearings/quorum notices — without this
+    # they'd classify as "regular" and steal the Regular Meeting's
+    # recording on shared dates.
+    if "public meeting" in t:
+        return "public"
+    return "regular"
+
+
+# Meetings a district names specially on its agenda and often uploads under
+# its everyday title ("D C Everest School Board Meeting October 28, 2026" was
+# the Annual Meeting/Budget Hearing).
+_OFTEN_UPLOADED_PLAIN = {"annual", "special", "workshop"}
+
+
+def others_that_day(processed: dict, meeting_id: str, info: dict) -> list[str]:
+    """Titles of the same board's other BoardBook meetings on this meeting's
+    date, from the state file's `processed` map. For match_recording."""
+    mdate = info.get("meeting_date") or parse_date_from_title(info.get("title", ""))
+    out = []
+    for mid, other in (processed or {}).items():
+        if mid == meeting_id or not str(mid).startswith("bb_") or not isinstance(other, dict) \
+                or other.get("source") != info.get("source"):
+            continue
+        if (other.get("meeting_date") or parse_date_from_title(other.get("title", ""))) == mdate:
+            out.append(other.get("title", ""))
+    return out
+
+
+def match_recording(info: dict, videos: list[dict], others: list[str] | None = None) -> dict | None:
     """Match a BoardBook meeting record to a district YouTube video by
     meeting date + meeting type. Returns None unless exactly one video
-    matches — better to stay agenda-only than attach the wrong recording."""
+    matches — better to stay agenda-only than attach the wrong recording.
+
+    A specially named meeting (annual, special, workshop) with no recording
+    under that name takes the day's one plainly titled recording, unless one
+    of `others`, the board's other meetings that day, is the regular meeting
+    that recording belongs to. A closed meeting is never recorded and claims
+    nothing."""
     mdate = info.get("meeting_date") or parse_date_from_title(info.get("title", ""))
     if not mdate:
         return None
@@ -139,28 +185,16 @@ def match_recording(info: dict, videos: list[dict]) -> dict | None:
     if not same_day:
         return None
 
-    def _mtype(t: str) -> str:
-        t = t.lower()
-        if "special" in t:
-            return "special"
-        if "workshop" in t:
-            return "workshop"
-        if "annual" in t or "budget hearing" in t:
-            return "annual"
-        # BoardBook says "Committee of the Whole"; the channel titles it
-        # "Ed/Op Committee Meeting" — both are the committee meeting.
-        if "committee" in t or "ed/op" in t:
-            return "committee"
-        # "Public Meeting" entries are hearings/quorum notices — without this
-        # they'd classify as "regular" and steal the Regular Meeting's
-        # recording on shared dates.
-        if "public meeting" in t:
-            return "public"
-        return "regular"
-
     want = _mtype(info.get("title", ""))
     matches = [v for v in same_day if _mtype(v.get("title", "")) == want]
-    return matches[0] if len(matches) == 1 else None
+    if matches:
+        return matches[0] if len(matches) == 1 else None
+    if want in _OFTEN_UPLOADED_PLAIN:
+        plain = [v for v in same_day if _mtype(v.get("title", "")) == "regular"]
+        claimed = any(_mtype(t) == "regular" and "closed" not in t.lower() for t in others or [])
+        if len(plain) == 1 and not claimed:
+            return plain[0]
+    return None
 
 
 def fetch_upcoming(agendas_cfg: dict, jurisdiction_key: str,

@@ -288,9 +288,12 @@ def main() -> None:
         try:
             jur = cfg.jurisdiction(source_key)
             if jur.video:
-                _minfo = {"title": title, "meeting_date": meeting_date or ""}
+                _minfo = {"title": title, "meeting_date": meeting_date or "", "source": source_key}
+                _processed = (json.loads(STATE_FILE.read_text(encoding="utf-8")).get("processed", {})
+                              if STATE_FILE.exists() else {})
                 v = bb_adapter.match_recording(
-                    _minfo, youtube.list_videos(jur.video, source_key, jur.name))
+                    _minfo, youtube.list_videos(jur.video, source_key, jur.name),
+                    bb_adapter.others_that_day(_processed, vid_id, _minfo))
                 if v:
                     video_url = v["url"]
                     video_duration = v.get("duration")

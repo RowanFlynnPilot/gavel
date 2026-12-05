@@ -173,6 +173,14 @@ WPR is Instance Zero and the permanent reference deployment.
   `source_health.json` (per board and job: "meetings", "upcoming"; an entry
   exists only while failing). CI keeps one self-closing "📡 A board's site is
   not answering the tracker" issue.
+- `python -m engine.account [--print-status] [--markdown FILE]` — whether the
+  Anthropic account is refusing calls. `engine.claude` raises
+  ClaudeAccountError when the API says the credit is gone (400, "credit
+  balance") or the key is rejected (401/403), writes
+  `data/claude_account.json`, and stops asking for the rest of that process;
+  the next accepted call removes the file. CI keeps one self-closing "🔑
+  Claude is refusing the tracker's calls" issue. A run that makes no call
+  leaves the note standing.
 - Tests: `python -m unittest discover tests`, or `python -m pytest tests` to
   include the pytest-style `tests/test_vote_announcements.py`.
 
@@ -314,6 +322,7 @@ engine/
 ├── tipsheet.py          weekly reporter tip sheet (no API calls)
 ├── watchdog.py          skipped_videos.json first-seen tracking → stale list
 ├── health.py            source_health.json: which boards' sites stopped answering
+├── account.py           data/claude_account.json: is Claude refusing calls (credit, key)
 ├── portal_cache.py      CachedPortal + look_back for boards fetched residentially
 ├── fetch_portals.py     residential fetcher that fills portal_cache/
 ├── overdue.py           agenda-only meetings past expected_lag_days
@@ -506,6 +515,10 @@ caption retry (14 days), BoardBook recording match
 
 ## Failure semantics (binding)
 - Unknown adapter / invalid config → ConfigError at startup, exit non-zero.
+- Account out of credit or key rejected → ClaudeAccountError from
+  `call_claude`, recorded in `data/claude_account.json`; no further calls
+  in that process. Callers that survive a failed call (a meeting's summary,
+  previews, the issue backfill) go on without Claude, as with any outage.
 - Claude stopped at max_tokens → TruncatedResponseError from `call_claude`
   (after the cost is ledgered). A cut-off JSON answer is never parsed or
   published. Transcript and minutes summaries get `RECORD_MAX_TOKENS` (8192).
