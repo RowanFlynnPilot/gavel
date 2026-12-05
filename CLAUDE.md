@@ -90,6 +90,7 @@ WPR is Instance Zero and the permanent reference deployment.
   failed/tabled/split votes with the members who voted no where the record
   names them (the portal's vote records when a meeting has them, else the
   recording or minutes), members with two or more no votes in 30 days,
+  summaries that state a decision with no vote listed for it,
   meetings where 3+ residents spoke, next week's and last week's meetings
   under each issue, named topics recurring across meetings, overdue upgrades,
   next week's meetings with no preview. Reports speaker counts only, never
@@ -138,6 +139,16 @@ WPR is Instance Zero and the permanent reference deployment.
   workflow with `resummarize` set to those IDs (one Sonnet call each, ~$0.15
   for a long meeting; `RESUMMARIZE_IDS` forces them in `ingest_transcript`).
   Changes nothing itself.
+- `python -m engine.decisions [--days N] [--json]` — sentences of a summary's
+  overview that state a decision (approved, adopted, denied, tabled...) the
+  summary has no vote for: any such sentence in a summary written from an
+  agenda, before the meeting; in one written from a recording or minutes, a
+  sentence no listed vote (`votes`, or a portal item with votes) shares two
+  content words or a tally with. Earlier, future, conditional and negated
+  wording, routine business and bare counts ("approved two items") are left
+  out. No API calls and nothing is changed: the tip sheet lists the past
+  week's under "Check before quoting" for a person to check against the
+  record. Lenient by design, so an unflagged summary is not thereby verified.
 - `python -m engine.rosters [--out assets/rosters.json]` — exports the
   officials from instance.json for tools that read name spellings without the
   whole config. CI writes and commits it every run; edit instance.json, never
@@ -320,6 +331,7 @@ engine/
 ├── alerts.py            data/alerts.json: what is new enough to tell a subscriber
 ├── portal_votes.py      each member's vote from the portal, for recorded meetings
 ├── tipsheet.py          weekly reporter tip sheet (no API calls)
+├── decisions.py         decisions a summary states with no vote listed for them
 ├── watchdog.py          skipped_videos.json first-seen tracking → stale list
 ├── health.py            source_health.json: which boards' sites stopped answering
 ├── account.py           data/claude_account.json: is Claude refusing calls (credit, key)

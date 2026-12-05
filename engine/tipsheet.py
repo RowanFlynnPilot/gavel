@@ -37,6 +37,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from . import decisions as decision_check
 from .config import DATA_DIR, MEETINGS_JSON, UPCOMING_JSON, InstanceConfig, load_instance, utf8_console
 from .overdue import find_overdue
 from .speakers import speaker_count
@@ -260,6 +261,12 @@ def build(cfg: InstanceConfig, *, today: date | None = None, meetings: list[dict
                for (name, board), refs in dissent.items() if len(refs) >= MIN_NO_VOTES]
     opposed.sort(key=lambda o: (-o["count"], o["board"], o["member"]))
 
+    # Sentences that say something was decided with no vote in the summary to
+    # show for it (engine.decisions): for a person to check against the record.
+    check = [{"board": _board(cfg, r["source"]), "title": r["title"], "date": r["date"],
+              "url": meeting_url(cfg, r["id"]), "claims": r["claims"]}
+             for r in decision_check.report(meetings, days=BACK_DAYS, today=today)]
+
     by_issue = [{"issue": labels[key], "ahead": issue_ahead.get(key, []), "past": issue_past.get(key, [])}
                 for key in labels if issue_ahead.get(key) or issue_past.get(key)]
     by_issue.sort(key=lambda b: (-(len(b["ahead"]) + len(b["past"])), b["issue"]))
@@ -273,6 +280,7 @@ def build(cfg: InstanceConfig, *, today: date | None = None, meetings: list[dict
         "crowds": sorted(crowds, key=lambda c: -c["speakers"]),
         "topics": topics[:MAX_TOPICS],
         "overdue": overdue,
+        "check": check,
         "unread": dict(sorted(unread.items())),
         "ahead_total": len(ahead),
     }
@@ -334,6 +342,13 @@ def _sections(d: dict) -> list[tuple[str, str, list]]:
                 [(f"{t['topic']}: {len(t['meetings'])} meetings ({', '.join(t['boards'])})", "",
                   [f"{r['board']}, {r['title']} ({r['date']})" for r in t["meetings"][:5]])
                  for t in d["topics"]]))
+
+    out.append(("Check before quoting, past week",
+                "Every decision the past week's summaries state has a vote listed for it.",
+                [(f"{c['board']}, {c['title']} ({c['date']})", c["url"],
+                  [("WRITTEN BEFORE THE MEETING, YET STATES AN OUTCOME: " if k["why"] == "agenda"
+                    else "NO VOTE LISTED FOR: ") + k["sentence"] for k in c["claims"]])
+                 for c in d["check"]]))
 
     out.append(("Still waiting on a recording or minutes",
                 "Nothing is overdue.",

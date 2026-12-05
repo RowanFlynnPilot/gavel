@@ -131,7 +131,7 @@ class RenderTest(unittest.TestCase):
     def test_an_empty_week_says_so_in_every_section(self):
         d = tipsheet.build(self.cfg, today=TODAY, meetings=[], upcoming={})
         md = tipsheet.render_markdown(d)
-        self.assertEqual(md.count("## "), 8)
+        self.assertEqual(md.count("## "), 9)
         self.assertIn("Nothing is overdue.", md)
         self.assertIn("Every meeting in the next week has a preview.", md)
 
