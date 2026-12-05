@@ -30,6 +30,7 @@ class ArchiveTestCase(unittest.TestCase):
         self.dir = Path(tmp.name)
         raw = raw_instance()
         raw["jurisdictions"][4]["hidden"] = True                    # "town" is under review
+        raw["issues"] = [{"key": "budget_taxes", "label": "Budgets & Taxes"}]
         raw["seo"] = {"pages_base_url": BASE}
         self.cfg = InstanceConfig(raw, Path("instance.json"))
         self.state = {"processed": {}}

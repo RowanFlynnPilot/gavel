@@ -97,6 +97,24 @@ class BackfillTest(unittest.TestCase):
         stats, claude = self.run_it()
         self.assertEqual([c.kwargs["meeting_id"] for c in claude.call_args_list], ["a2"])
 
+    def test_refile_asks_again_for_summaries_already_filed(self):
+        self.meeting("a1", issues=["jobs_economy"])                 # a key the list has since lost
+        self.meeting("a2", issues=["public_safety"])
+        self.meeting("a3", issues=[])
+        self.displayed[0]["issues"] = ["jobs_economy"]
+        self.displayed[1]["issues"] = ["public_safety"]
+        stats, claude = self.run_it()
+        self.assertEqual(claude.call_count, 0, "without --refile a filed summary is left alone")
+        stats, claude = self.run_it(['{"issues": ["budget_taxes"]}', '{"issues": []}',
+                                     '{"issues": ["public_safety"]}'], refile=True)
+        self.assertEqual([c.kwargs["meeting_id"] for c in claude.call_args_list], ["a1", "a2", "a3"])
+        self.assertEqual((stats["pending"], stats["filed"], stats["none_fit"]), (3, 2, 1))
+        self.assertEqual(self.sidecar("a1")["issues"], ["budget_taxes"])
+        self.assertEqual(self.record("a1")["issues"], ["budget_taxes"])
+        self.assertEqual(self.sidecar("a2")["issues"], [])
+        self.assertNotIn("issues", self.record("a2"), "nothing fits now: the old filing comes off the record")
+        self.assertEqual(self.record("a3")["issues"], ["public_safety"])
+
     def test_a_claude_failure_stops_the_run_and_keeps_what_was_filed(self):
         for mid in ("a1", "a2", "a3"):
             self.meeting(mid)

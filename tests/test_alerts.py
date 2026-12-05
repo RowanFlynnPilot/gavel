@@ -31,6 +31,26 @@ def _cfg(hide_town=True):
     return InstanceConfig(raw, Path("instance.json"))
 
 
+class IssueListChangeTest(unittest.TestCase):
+    def test_entries_already_in_the_feed_follow_the_list_and_the_meetings_filing(self):
+        feed = {"seen": {"r_m1": "2027-03-10T00:00:00+00:00", "r_gone": "2027-03-10T00:00:00+00:00",
+                         "a_x": "2027-03-10T00:00:00+00:00"},
+                "entries": [
+                    {"id": "r_m1", "kind": "result", "date": "2027-03-09", "issues": ["jobs_economy"],
+                     "first_seen": "2027-03-10T00:00:00+00:00"},
+                    {"id": "r_gone", "kind": "result", "date": "2027-03-08",
+                     "issues": ["jobs_economy", "roads_transportation"],
+                     "first_seen": "2027-03-10T00:00:00+00:00"},
+                    {"id": "a_x", "kind": "agenda", "date": "2027-03-16", "issues": ["budget_taxes"],
+                     "first_seen": "2027-03-10T00:00:00+00:00"}]}
+        m1 = {"id": "m1", "source": "county", "title": "County Board", "date": "March 9, 2027",
+              "overview": "x", "issues": ["budget_taxes"]}
+        got = {e["id"]: e["issues"] for e in alerts.build(_cfg(), feed, now=NOW, meetings=[m1])["entries"]}
+        self.assertEqual(got["r_m1"], ["budget_taxes"], "filed again: the entry takes the new filing")
+        self.assertEqual(got["r_gone"], ["roads_transportation"], "a key off the list is dropped")
+        self.assertEqual(got["a_x"], ["budget_taxes"])
+
+
 def _upcoming(source="city", days_ahead=2, name="Common Council", preview=True):
     e = {"date": (NOW.date() + timedelta(days=days_ahead)).isoformat(), "time": "6:00 PM",
          "name": name, "url": "https://oak.portal.example/event/9", "source": source}

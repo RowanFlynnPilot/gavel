@@ -51,7 +51,7 @@ MIN_AGENDA_CHARS = 200
 MAX_AGENDA_CHARS = int(os.environ.get("PREVIEW_MAX_AGENDA_CHARS", "30000"))
 # Part of every cached agenda hash: bump it when the prompt changes in a way
 # that should rewrite previews already cached (still capped per meeting).
-PROMPT_VERSION = "4"
+PROMPT_VERSION = "5"
 ACTIONS = ("vote", "hearing", "discussion", "report")
 
 
@@ -327,6 +327,10 @@ def attach(cfg: InstanceConfig, payload: dict[str, list], generate: bool = True,
                     cache[key] = rec
             if rec.get("preview"):
                 entry["preview"] = rec["preview"]
+                if cfg.issues and "issues" in rec["preview"]:
+                    # A cached preview may be filed under a key the list has since lost.
+                    entry["preview"] = {**rec["preview"],
+                                        "issues": clean_issues(rec["preview"]["issues"], cfg.issues)}
                 stats["attached"] += 1
 
     if generate:

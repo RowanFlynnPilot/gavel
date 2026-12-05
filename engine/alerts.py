@@ -105,6 +105,14 @@ def build(cfg: InstanceConfig, feed: dict | None, *, now: datetime | None = None
     entries: list[dict] = [e for e in feed.get("entries") or [] if isinstance(e, dict)]
     hidden = cfg.hidden_keys
 
+    # Entries already in the feed follow the issue list: a result takes its
+    # meeting's current filing (summaries are filed again when the newsroom
+    # changes the list), and a key the list no longer has is dropped.
+    filed = {"r_" + str(m.get("id")): m.get("issues")
+             for m in meetings or [] if isinstance(m, dict)}
+    for e in entries:
+        e["issues"] = _issues(cfg, filed[e["id"]] if e.get("id") in filed else e.get("issues"))
+
     for source, events in (upcoming or {}).items():
         if source in hidden or source not in cfg.by_key:
             continue

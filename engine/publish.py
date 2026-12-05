@@ -24,6 +24,7 @@ from .config import (ARCHIVE_UPDATES_JSON, InstanceConfig, MEETINGS_JSON, MINUTE
                      PORTAL_PREFIX,
                      STATE_FILE, VOTE_ADAPTERS)
 from .state import load_injected, load_state, save_injected
+from .summarize import clean_issues
 from .textutil import plain_items
 
 logger = logging.getLogger(__name__)
@@ -303,8 +304,10 @@ def build_meeting(cfg: InstanceConfig, video_id: str, info: dict,
     # The instance's fixed issues this meeting is filed under, and who was at
     # the table, where the summary has them (summaries made before the prompts
     # asked carry neither, and the keys are left off).
-    issues = summary.get("issues")
-    if isinstance(issues, list) and issues:
+    # A key the list no longer has (an issue the newsroom split or merged) is
+    # left off until the summary is filed again.
+    issues = clean_issues(summary.get("issues"), cfg.issues)
+    if issues:
         meeting["issues"] = issues
     attendance = summary.get("attendance")
     if isinstance(attendance, dict) and not is_agenda_only \

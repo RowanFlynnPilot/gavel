@@ -28,7 +28,7 @@ on:
         required: false
         default: ''
       backfill_issues:
-        description: 'File summaries that have no issues yet under the issue list, one cheap call each: true = the displayed list; all = every summary, hidden boards included'
+        description: 'File summaries under the issue list, one cheap call each: true = the displayed list, those not yet filed; all = every summary not yet filed, hidden boards included; refile = every summary again (after the list itself changed)'
         required: false
         default: 'false'
 
@@ -183,11 +183,12 @@ jobs:
         # and data/meetings.json in place. After the last publish so nothing
         # is re-published; safe to run again (filed summaries are skipped).
         # `all` also files summaries that have rotated off the list and those
-        # of boards not yet published.
-        if: github.event.inputs.backfill_issues == 'true' || github.event.inputs.backfill_issues == 'all'
+        # of boards not yet published. `refile` asks again for every summary,
+        # for when the newsroom has split, merged or redefined an issue.
+        if: contains(fromJSON('["true", "all", "refile"]'), github.event.inputs.backfill_issues)
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          BACKFILL_SCOPE: ${{ github.event.inputs.backfill_issues == 'all' && '--all --include-hidden' || '' }}
+          BACKFILL_SCOPE: ${{ github.event.inputs.backfill_issues == 'refile' && '--all --include-hidden --refile' || github.event.inputs.backfill_issues == 'all' && '--all --include-hidden' || '' }}
         run: python -m engine.backfill_issues $BACKFILL_SCOPE
 
       - name: Generate weekly newsletter roundup

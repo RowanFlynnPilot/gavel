@@ -138,7 +138,9 @@ class DownstreamTest(unittest.TestCase):
             "doc_url": "https://oak.portal.example/event/9/files"}
 
     def test_publish_carries_issues_and_attendance_when_the_summary_has_them(self):
-        cfg = make_config()
+        raw = raw_instance()
+        raw["issues"] = ISSUES
+        cfg = InstanceConfig(raw, Path("instance.json"))
         summary = {"overview": "x", "_source": "minutes", "agenda": [], "issues": ["budget_taxes"],
                    "attendance": {"present": ["A"], "absent": []},
                    "votes": [{"item": "Budget", "outcome": "Approved", "tally": "4-1", "no": ["B"], "abstain": []}]}
@@ -154,6 +156,13 @@ class DownstreamTest(unittest.TestCase):
                                         "attendance": {"present": ["A"]}}, None)
         self.assertEqual(agenda["issues"], ["budget_taxes"])
         self.assertNotIn("attendance", agenda, "an agenda says nothing about who came")
+        # The newsroom has since split an issue: its old key is no longer published.
+        split = publish.build_meeting(cfg, "cc_9", self.INFO, {"overview": "x", "_source": "minutes", "agenda": [],
+                                                               "issues": ["jobs_economy", "public_safety"]}, None)
+        self.assertEqual(split["issues"], ["public_safety"])
+        gone = publish.build_meeting(cfg, "cc_9", self.INFO, {"overview": "x", "_source": "minutes", "agenda": [],
+                                                              "issues": ["jobs_economy"]}, None)
+        self.assertNotIn("issues", gone)
 
     def test_archive_page_names_who_voted_no(self):
         cfg = make_config()

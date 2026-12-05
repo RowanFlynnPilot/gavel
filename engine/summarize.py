@@ -88,7 +88,9 @@ def issues_block(issues: list[dict] | None) -> str:
                       for i in issues)
     return ("\n\nISSUES (for the \"issues\" field; use the keys exactly as written):\n" + lines
             + "\nPick the one to three issues this meeting spends real time on or acts on. A "
-              "passing mention does not count. Use [] when none fits; never invent a key.")
+              "passing mention does not count. Neither does routine business: approving "
+              "minutes, the bills list or a consent agenda, or hearing a monthly report "
+              "with no debate. Use [] when none fits; never invent a key.")
 
 
 def clean_issues(got, issues: list[dict] | None) -> list[str]:

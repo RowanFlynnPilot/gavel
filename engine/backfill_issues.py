@@ -4,6 +4,7 @@
     python -m engine.backfill_issues --include-hidden
     python -m engine.backfill_issues --all --limit 50
     python -m engine.backfill_issues --dry-run
+    python -m engine.backfill_issues --all --include-hidden --refile
 
 New summaries are filed under the instance's `issues` as they are written
 (engine.summarize). This does the same for older ones, from the summary's own
@@ -14,6 +15,10 @@ The keys go into the summary's sidecar and onto the meeting's record in
 data/meetings.json where it stands. Nothing is re-published, so no meeting
 moves or gets a NEW badge. A summary that already has an `issues` key, even
 an empty one, is left alone, so the command can be run again.
+
+`--refile` asks again for every summary in scope, filed or not. Use it after
+the newsroom splits or merges an issue or changes what one covers: the old
+filing no longer means what the list says.
 
 A Claude failure stops the run: an auth error or outage would repeat for
 every meeting. Meetings already filed keep their issues.
@@ -81,9 +86,10 @@ def parse(raw: str, cfg: InstanceConfig) -> list[str] | None:
 
 
 def pending(cfg: InstanceConfig, state: dict, *, displayed: list[dict] | None,
-            include_hidden: bool) -> list[tuple[str, dict, Path, dict]]:
+            include_hidden: bool, refile: bool = False) -> list[tuple[str, dict, Path, dict]]:
     """(id, state info, sidecar path, summary) for each summary not yet filed,
-    newest list position first. `displayed` limits it to those meetings."""
+    newest list position first. `displayed` limits it to those meetings;
+    `refile` takes the filed ones too."""
     hidden = set() if include_hidden else set(cfg.hidden_keys)
     order = [m["id"] for m in displayed] if displayed is not None else list(state["processed"])
     out = []
@@ -98,14 +104,15 @@ def pending(cfg: InstanceConfig, state: dict, *, displayed: list[dict] | None,
             summary = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             continue
-        if isinstance(summary, dict) and "issues" not in summary and summary.get("overview"):
+        if isinstance(summary, dict) and summary.get("overview") \
+                and (refile or "issues" not in summary):
             out.append((mid, info, path, summary))
     return out
 
 
 def run(cfg: InstanceConfig, *, all_summaries: bool = False, include_hidden: bool = False,
-        limit: int | None = None, dry_run: bool = False, state: dict | None = None,
-        meetings_json: Path | None = None) -> dict:
+        limit: int | None = None, dry_run: bool = False, refile: bool = False,
+        state: dict | None = None, meetings_json: Path | None = None) -> dict:
     """File the pending summaries. Returns counts for the run log."""
     stats = {"pending": 0, "filed": 0, "none_fit": 0, "unusable": 0, "stopped": False}
     if not cfg.issues:
@@ -118,10 +125,11 @@ def run(cfg: InstanceConfig, *, all_summaries: bool = False, include_hidden: boo
         displayed = []
     state = state if state is not None else load_state()
     todo = pending(cfg, state, displayed=None if all_summaries else displayed,
-                   include_hidden=include_hidden)
+                   include_hidden=include_hidden, refile=refile)
     stats["pending"] = len(todo)
     todo = todo[:limit] if limit else todo
-    print(f"[issues]  {stats['pending']} summary(ies) not yet filed under an issue"
+    print(f"[issues]  {stats['pending']} summary(ies) "
+          + ("to file again" if refile else "not yet filed under an issue")
           + (f"; doing {len(todo)}" if len(todo) != stats["pending"] else ""))
     if dry_run:
         for mid, info, _, _ in todo:
@@ -151,8 +159,13 @@ def run(cfg: InstanceConfig, *, all_summaries: bool = False, include_hidden: boo
     if filed and displayed:
         changed = False
         for m in displayed:
-            if isinstance(m, dict) and filed.get(m.get("id")):
+            if not isinstance(m, dict) or m.get("id") not in filed:
+                continue
+            if filed[m["id"]]:
                 m["issues"] = filed[m["id"]]
+                changed = True
+            elif "issues" in m:             # filed again and nothing fits now
+                del m["issues"]
                 changed = True
         if changed:
             meetings_json.write_text(json.dumps(displayed, indent=2, ensure_ascii=False) + "\n",
@@ -172,9 +185,11 @@ def main() -> int:
                     help="also boards that are tracked but not yet published")
     ap.add_argument("--limit", type=int, help="file at most this many this run")
     ap.add_argument("--dry-run", action="store_true", help="list what would be filed; no calls")
+    ap.add_argument("--refile", action="store_true",
+                    help="ask again for summaries already filed (after the list itself changed)")
     args = ap.parse_args()
     stats = run(load_instance(), all_summaries=args.all_summaries, include_hidden=args.include_hidden,
-                limit=args.limit, dry_run=args.dry_run)
+                limit=args.limit, dry_run=args.dry_run, refile=args.refile)
     return 1 if stats["stopped"] else 0
 
 

@@ -244,6 +244,16 @@ published boards; a summary with an `issues` key, even an empty one, is
 skipped. In CI: run the workflow with `backfill_issues` set to `true`. More
 than 40 calls in a day trips the spending alarm's call count, by design.
 
+When the newsroom splits, merges or redefines an issue, the old filing no
+longer means what the list says: run it with `--all --include-hidden --refile`
+(in CI: `backfill_issues` set to `refile`), which asks again for every
+summary. Until then a key the list no longer has is left off published
+records, cached previews and the alert feed (`summarize.clean_issues`). The
+prompt tells the model that routine business (minutes, the bills list, a
+consent agenda, a monthly report with no debate) files a meeting under
+nothing; an issue's `about` can narrow it further ("only when the board votes
+on or debates them").
+
 The transcript and minutes prompts also ask who voted no or abstained on each
 vote and who was present, by name, and only when the record says so.
 
