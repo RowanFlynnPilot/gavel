@@ -25,7 +25,9 @@ function track(event, props) {
 // and fonts flow through CSS custom properties set on <html>, so the same
 // constants work in inline styles and the <style> block alike.
 
-const TEAL  = "var(--primary)";
+// The theme's primary, deepened where needed so it reads as text on the page
+// background and carries white text (WCAG AA, 4.5:1). See _readable.
+const TEAL  = "var(--primary-readable)";
 const CREAM = "var(--background)";
 const INK   = "var(--ink)";
 const RULE  = "var(--divider)";
@@ -103,6 +105,22 @@ function _contrast(a, b) {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
+// `hex`, darkened in small steps until it has `min` contrast against `bg`.
+// A theme's primary or a board's accent is chosen as a brand colour, not as a
+// text colour: a light teal that looks right as a masthead fails as 11px text
+// on cream and under white labels. The hue is kept; only the depth changes,
+// and a colour that already passes comes back untouched.
+const AA_TEXT = 4.5;
+function _readable(hex, bg, min = AA_TEXT) {
+  let out = hex;
+  for (let i = 0; i < 60; i++) {
+    const ratio = _contrast(out, bg);
+    if (ratio === null || ratio >= min) return out;
+    out = _darkenHex(out, 0.97);
+  }
+  return out;
+}
+
 // Initials for a jurisdiction drawn without a logo image: its `monogram`
 // (1-3 characters) when set, else the first letter of each of the first two
 // words of its chip label after a leading "City of" / "Village of" /
@@ -171,6 +189,7 @@ function _applyConfig(config, meetings, upcoming) {
   // Theme tokens → CSS custom properties on the root element.
   const root = document.documentElement;
   root.style.setProperty("--primary",      THEME.primary);
+  root.style.setProperty("--primary-readable", _readable(THEME.primary, THEME.background));
   root.style.setProperty("--primary-dark", THEME.primary_dark);
   root.style.setProperty("--background",   THEME.background);
   root.style.setProperty("--ink",          THEME.ink);
@@ -264,10 +283,11 @@ function _applyConfig(config, meetings, upcoming) {
 
   SOURCE_CONFIG = {};
   for (const j of JURISDICTIONS) {
+    const accent = _readable(j.accent, THEME.background);
     SOURCE_CONFIG[j.key] = {
       label:   j.name,
       short:   j.short,
-      accent:  j.accent,
+      accent,
       channel: (j.video && j.video.channel_url) || j.calendar_url,
       // Portal-first jurisdictions have no recordings: their agenda-only
       // summaries are updated from the portal's vote records, not captions.
@@ -279,11 +299,18 @@ function _applyConfig(config, meetings, upcoming) {
       // accent is too light for white (under 3:1, WCAG AA large text); then ink.
       avatar:        j.avatar ? BASE_URL + j.avatar : null,
       monogram:      _monogramText(j),
-      monogramColor: (_contrast("#ffffff", j.accent) ?? 21) < 3 ? THEME.ink : "#fff",
+      monogramColor: (_contrast("#ffffff", accent) ?? 21) < 3 ? THEME.ink : "#fff",
     };
   }
 
-  COMMITTEE_STYLES = config.committee_styles || {};
+  // A committee's bar carries small labels in its `text` colour; where that is
+  // a light colour, a bar too light for it is deepened (see _readable).
+  COMMITTEE_STYLES = Object.fromEntries(
+    Object.entries(config.committee_styles || {}).map(([k, v]) => {
+      const lightText = (_luminance(v && v.text) ?? 1) > 0.5;
+      return [k, v && lightText ? { ...v, bg: _readable(v.bg, v.text || "#ffffff") } : v];
+    })
+  );
   _COMMITTEE_STYLES_NORM = Object.fromEntries(
     Object.entries(COMMITTEE_STYLES).map(([k, v]) => [_normalizeCommitteeKey(k), v])
   );
@@ -296,7 +323,7 @@ function _applyConfig(config, meetings, upcoming) {
     ...JURISDICTIONS.map(j => ({
       key:    j.key,
       label:  j.filter_label || j.name,
-      color:  j.accent,
+      color:  SOURCE_CONFIG[j.key].accent,
     })),
   ];
 
@@ -457,6 +484,15 @@ function getCommitteeStyle(committee) {
       || { bg: "#555", text: "#fff" };
 }
 
+// What a summary was written from, said at the top of it. Software writes
+// every summary; the line says so and names the record it worked from, so a
+// reader knows what kind of account this is before reading it.
+function summaryBasis(meeting) {
+  if (meeting.isAgendaOnly) return "the posted agenda";
+  if (meeting.civicItems && !meeting.duration) return "the agenda and the official vote record";
+  return "the meeting’s recording or official minutes";
+}
+
 // A jurisdiction's avatar: its logo image or, when it has none or the image
 // fails to load, a monogram (a circle in its accent with its initials in the
 // label face). `source` is the jurisdiction key; `label` is the accessible
@@ -553,13 +589,13 @@ function SourceFilter({ value, onChange, panel, isMobile, large, style }) {
       aria-label={`Filter ${panel} meetings by ${label}`}
       onClick={() => pick(key)}
       onMouseEnter={e => { if (!active) { e.currentTarget.style.background = `${color}15`; e.currentTarget.style.borderColor = color; e.currentTarget.style.color = color; }}}
-      onMouseLeave={e => { if (!active) { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "#d0ccc4"; e.currentTarget.style.color = "#888"; }}}
+      onMouseLeave={e => { if (!active) { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "#d0ccc4"; e.currentTarget.style.color = "#666"; }}}
       style={{
         background:    active ? color : "transparent",
         border:        `1.5px solid ${active ? color : "#d0ccc4"}`,
-        color:         active ? "#fff" : "#888",
+        color:         active ? "#fff" : "#666",
         fontFamily:    FONT_DISPLAY,
-        fontSize:      large ? "12px" : "11px",
+        fontSize:      large ? "13.5px" : "12.5px",
         letterSpacing: "0.12em",
         padding:       large ? "6px 13px" : "5px 12px",
         cursor:        "pointer",
@@ -692,28 +728,28 @@ function MeetingCard({ meeting, parts, onClick, active }) {
 
           <span style={{
             fontFamily: FONT_DISPLAY_NARROW,
-            fontSize: "9px", letterSpacing: "0.16em",
-            background: "rgba(255,255,255,0.18)", color: "#fff",
+            fontSize: "11px", letterSpacing: "0.16em",
+            background: "rgba(0,0,0,0.22)", color: "#fff",
             padding: "1px 5px", borderRadius: "1px",
           }}>{src.short}</span>
           <span style={{
             fontFamily: FONT_DISPLAY_NARROW,
-            fontSize: "10px", letterSpacing: "0.16em", color: "rgba(255,255,255,0.85)",
+            fontSize: "12px", letterSpacing: "0.16em", color: "#fff",
           }}>{meeting.committee.toUpperCase()}</span>
         </div>
         <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
           {agendaOnly && (
             <span style={{
-              background: "rgba(255,255,255,0.15)", color: "rgba(255,255,255,0.7)",
-              fontSize: "8px", fontWeight: 700,
+              background: "rgba(0,0,0,0.2)", color: "#fff",
+              fontSize: "11px", fontWeight: 700,
               letterSpacing: "0.1em", padding: "1px 4px", borderRadius: "1px",
-              border: "1px solid rgba(255,255,255,0.2)",
+              border: "1px solid rgba(255,255,255,0.35)",
             }}>{isClosedSession(meeting) ? "CLOSED SESSION" : "AGENDA ONLY"}</span>
           )}
           {isNew && (
             <span style={{
               background: "#FFE566", color: "#111",
-              fontSize: "9px", fontWeight: 900,
+              fontSize: "11px", fontWeight: 900,
               letterSpacing: "0.12em", padding: "1px 5px", borderRadius: "1px",
             }}>NEW</span>
           )}
@@ -736,7 +772,7 @@ function MeetingCard({ meeting, parts, onClick, active }) {
             padding: "2px 0",
             textAlign: "center",
             fontFamily: FONT_DISPLAY,
-            fontSize: "9px", letterSpacing: "0.14em", color: "#fff",
+            fontSize: "11px", letterSpacing: "0.14em", color: "#fff",
           }}>{meeting.shortDate.split(" ")[0]}</div>
           <div style={{
             background: "#fff",
@@ -751,7 +787,7 @@ function MeetingCard({ meeting, parts, onClick, active }) {
           <div style={{ display: "flex", alignItems: "flex-start", gap: "8px", marginBottom: "5px" }}>
             <div style={{
               fontFamily: FONT_HEADLINE,
-              fontSize: "13px", fontWeight: 700, color: INK,
+              fontSize: "15px", fontWeight: 700, color: INK,
               lineHeight: 1.25, flex: 1, minWidth: 0,
             }}>{title}</div>
             <SourceAvatar
@@ -767,7 +803,7 @@ function MeetingCard({ meeting, parts, onClick, active }) {
             />
           </div>
           {(duration || parts) && (
-            <div style={{ fontFamily: FONT_BODY, fontSize: "11px", color: "#666" }}>
+            <div style={{ fontFamily: FONT_BODY, fontSize: "12.5px", color: "#666" }}>
               {duration && <><span aria-hidden="true">{"›"}</span> {duration}</>}
               {duration && parts && <span aria-hidden="true">{" · "}</span>}
               {parts && `${parts.length} parts`}
@@ -785,7 +821,7 @@ function ColHead({ children, dark, accent }) {
   return (
     <div style={{
       fontFamily: FONT_DISPLAY,
-      fontSize: "13px", letterSpacing: "0.2em",
+      fontSize: "15px", letterSpacing: "0.2em",
       color: "#fff",
       background: dark ? INK : (accent || TEAL),
       padding: "12px 14px",
@@ -800,10 +836,10 @@ function DocChips({ docs, accent }) {
     const docName = typeof doc === "string" ? doc : doc.name;
     const docUrl  = typeof doc === "string" ? null : doc.url;
     const chipStyle = {
-      fontFamily: FONT_DISPLAY, fontSize: "9px",
+      fontFamily: FONT_DISPLAY, fontSize: "11px",
       letterSpacing: "0.1em", padding: "2px 7px",
       background: docUrl ? "#fff" : CREAM,
-      color: docUrl ? (accent || TEAL) : "#999",
+      color: docUrl ? (accent || TEAL) : "#666",
       border: "1px solid " + (docUrl ? (accent || TEAL) : RULE),
       display: "inline-block",
     };
@@ -820,7 +856,7 @@ function VoteChip({ passed }) {
   return (
     <span style={{
       fontFamily: FONT_DISPLAY,
-      fontSize: "10px", letterSpacing: "0.12em",
+      fontSize: "12px", letterSpacing: "0.12em",
       padding: "2px 8px",
       background: passed ? "#1e5c2a" : "#7B2D2D",
       color: "#fff", flexShrink: 0,
@@ -871,7 +907,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
         <div style={{ background: src.accent, height: "4px" }} />
 
 
-        <div style={{
+        <div aria-hidden="true" style={{
           position: "absolute", right: "-10px", bottom: "-18px",
           fontFamily: FONT_DISPLAY_NARROW,
           fontSize: isMobile ? "68px" : "90px",
@@ -884,7 +920,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
             <button onClick={onBack} style={{
               background: "none", border: "none", cursor: "pointer",
               color: src.accent, fontFamily: FONT_BODY,
-              fontSize: "12px", fontWeight: 600, padding: "0 0 12px",
+              fontSize: "13.5px", fontWeight: 600, padding: "0 0 12px",
             }}>{"<- All Meetings"}</button>
           )}
 
@@ -893,34 +929,34 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
             <span style={{
               background: src.accent,
               fontFamily: FONT_DISPLAY,
-              fontSize: "10px", letterSpacing: "0.16em",
+              fontSize: "12px", letterSpacing: "0.16em",
               color: "#fff", padding: "3px 8px",
             }}>{src.label.toUpperCase()}</span>
             <span style={{
               background: cs.bg,
               fontFamily: FONT_DISPLAY,
-              fontSize: "10px", letterSpacing: "0.16em",
+              fontSize: "12px", letterSpacing: "0.16em",
               color: "#fff", padding: "3px 8px",
             }}>{meeting.committee.toUpperCase()}</span>
             <span style={{
               fontFamily: FONT_DISPLAY,
-              fontSize: "10px", letterSpacing: "0.12em", color: "#5a5a5a",
+              fontSize: "12px", letterSpacing: "0.12em", color: "#5a5a5a",
             }}>{meeting.date.toUpperCase()}</span>
             {meeting.duration && (
-              <span style={{ fontFamily: FONT_BODY, fontSize: "11px", color: "#666" }}>
+              <span style={{ fontFamily: FONT_BODY, fontSize: "12.5px", color: "#666" }}>
                 <span aria-hidden="true">{"›"}</span> {meeting.duration}
               </span>
             )}
             {meeting.badge && (
               <span style={{
                 background: "#FFE566", color: "#111",
-                fontSize: "9px", fontWeight: 900, letterSpacing: "0.12em", padding: "2px 6px",
+                fontSize: "11px", fontWeight: 900, letterSpacing: "0.12em", padding: "2px 6px",
               }}>NEW</span>
             )}
             {meeting.isAgendaOnly && (
               <span style={{
                 background: "#F5E6C8", color: "#8B6914",
-                fontSize: "9px", fontWeight: 700, letterSpacing: "0.1em", padding: "2px 6px",
+                fontSize: "11px", fontWeight: 700, letterSpacing: "0.1em", padding: "2px 6px",
                 borderRadius: "1px",
               }}>{closed ? "CLOSED SESSION" : "AGENDA ONLY"}</span>
             )}
@@ -933,7 +969,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                 return (
                   <button key={p.id} aria-pressed={on} onClick={() => { if (!on) onSelectPart(p); }}
                     style={{
-                      fontFamily: FONT_DISPLAY, fontSize: "11px", letterSpacing: "0.14em",
+                      fontFamily: FONT_DISPLAY, fontSize: "12.5px", letterSpacing: "0.14em",
                       padding: "4px 10px", cursor: on ? "default" : "pointer",
                       border: `1px solid ${on ? src.accent : RULE}`,
                       background: on ? src.accent : "#fff", color: on ? "#fff" : "#5a5a5a",
@@ -953,7 +989,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
               // ones the badge row above pushes it below.
               marginRight: isMobile ? 0 : avatarClear,
               fontFamily: "'Source Sans 3', 'Source Sans Pro', sans-serif",
-              fontSize: "12px", color: "#6B5A1E", lineHeight: 1.4,
+              fontSize: "13.5px", color: "#6B5A1E", lineHeight: 1.4,
             }}>
               {closed
                 ? <>This was a closed session, which isn&rsquo;t open to the public or recorded.
@@ -1014,7 +1050,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                   style={{
                   display: "inline-flex", alignItems: "center", gap: "5px",
                   background: src.accent, color: "#fff",
-                  fontFamily: FONT_DISPLAY, fontSize: "11px", letterSpacing: "0.14em",
+                  fontFamily: FONT_DISPLAY, fontSize: "12.5px", letterSpacing: "0.14em",
                   padding: "7px 14px", textDecoration: "none", transition: "opacity 0.15s",
                 }}
                 onMouseEnter={e => e.currentTarget.style.opacity="0.8"}
@@ -1025,7 +1061,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                     display: "inline-flex", alignItems: "center", gap: "5px",
                     border: `1px solid ${RULE}`, color: "#666",
                     background: "#f5f3ef",
-                    fontFamily: FONT_DISPLAY, fontSize: "11px", letterSpacing: "0.14em",
+                    fontFamily: FONT_DISPLAY, fontSize: "12.5px", letterSpacing: "0.14em",
                     padding: "7px 14px", textDecoration: "none", transition: "all 0.15s",
                   }}
                   onMouseEnter={e => { e.currentTarget.style.borderColor="#999"; e.currentTarget.style.color=INK; e.currentTarget.style.background="#eee"; }}
@@ -1045,7 +1081,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                   title={`See all meetings about ${t}`}
                   aria-label={`See all meetings about ${t}`}
                   style={{
-                    fontFamily: FONT_DISPLAY, fontSize: "10px",
+                    fontFamily: FONT_DISPLAY, fontSize: "12px",
                     letterSpacing: "0.12em", cursor: "pointer",
                     color: src.accent, background: "transparent",
                     border: `1px solid ${src.accent}55`, borderRadius: "999px",
@@ -1064,7 +1100,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
       <div role="tablist" aria-label="Meeting sections" style={{
         display: "flex", background: CREAM, borderBottom: `2px solid ${RULE}`,
         overflowX: "auto", WebkitOverflowScrolling: "touch", scrollbarWidth: "none", flexShrink: 0,
-        padding: "10px 12px 0", gap: "4px",
+        padding: "10px 12px 0", gap: isMobile ? "3px" : "4px",
       }}>
         {tabs.map(t => {
           const active = tab === t.id;
@@ -1084,20 +1120,21 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
               onMouseLeave={e => {
                 if (!active) {
                   e.currentTarget.style.background = "transparent";
-                  e.currentTarget.style.color = "#999";
+                  e.currentTarget.style.color = "#666";
                   e.currentTarget.style.borderColor = RULE;
                 }
               }}
               style={{
                 cursor: "pointer",
                 fontFamily: FONT_DISPLAY,
-                fontSize: "11px",
-                letterSpacing: "0.14em",
-                padding: isMobile ? "7px 11px" : "8px 16px",
+                // Six tabs have to fit a phone's width: tighter there.
+                fontSize: isMobile ? "12px" : "12.5px",
+                letterSpacing: isMobile ? "0.07em" : "0.14em",
+                padding: isMobile ? "7px 7px" : "8px 16px",
                 whiteSpace: "nowrap",
                 transition: "all 0.15s",
                 background:   active ? src.accent : "transparent",
-                color:        active ? "#fff" : "#999",
+                color:        active ? "#fff" : "#666",
                 border:       `1px solid ${active ? src.accent : RULE}`,
                 borderBottom: active ? `1px solid ${src.accent}` : `1px solid ${RULE}`,
                 marginBottom: active ? "-2px" : "0",
@@ -1116,13 +1153,16 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
 
         {tab === "summary" && <>
           <div style={{ borderLeft: `4px solid ${src.accent}`, paddingLeft: "20px", marginBottom: "26px" }}>
-            <div style={{ fontFamily: FONT_DISPLAY, fontSize: "10px", letterSpacing: "0.18em", color: src.accent, marginBottom: "8px" }}>MEETING OVERVIEW</div>
-            <p style={{ fontFamily: FONT_BODY, fontSize: "15px", lineHeight: 1.8, color: INK, margin: 0, fontStyle: "italic" }}>{meeting.overview}</p>
+            <h3 style={{ margin: "0 0 8px", fontWeight: 400, fontFamily: FONT_DISPLAY, fontSize: "12px", letterSpacing: "0.18em", color: src.accent }}>MEETING OVERVIEW</h3>
+            <p style={{ fontFamily: FONT_BODY, fontSize: "13.5px", lineHeight: 1.5, color: "#5a5a5a", margin: "0 0 10px" }}>
+              AI-assisted summary, written by software from {summaryBasis(meeting)}. It is not the official record.
+            </p>
+            <p style={{ fontFamily: FONT_BODY, fontSize: "16.5px", lineHeight: 1.8, color: INK, margin: 0, fontStyle: "italic" }}>{meeting.overview}</p>
               {meeting.isAgendaOnly && !closed && (
                 <div style={{
                   background: "#fffbea", border: "1px solid #e8d87a",
                   padding: "8px 14px", marginTop: "16px",
-                  fontFamily: "'Source Sans 3', sans-serif", fontSize: "12px",
+                  fontFamily: "'Source Sans 3', sans-serif", fontSize: "13.5px",
                   color: "#7a6a00", letterSpacing: "0.03em",
                 }}>
                   <strong>AGENDA PREVIEW ONLY</strong> - This summary reflects the published agenda. Actual votes, decisions, and discussion outcomes may differ. {src.portalFirst ? "Where the portal records the votes, this summary is updated once they're posted." : "A full summary will replace it once the meeting’s recording or official minutes are available."}
@@ -1130,7 +1170,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
               )}
           </div>
           <div style={{ borderTop: `1px solid ${RULE}`, paddingTop: "22px" }}>
-            <div style={labelStyle}>Public Comment</div>
+            <h3 style={labelStyle}>Public Comment</h3>
             <p style={bodyStyle}>{meeting.publicComment}</p>
           </div>
         </>}
@@ -1142,7 +1182,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
           const anyHasTimestamp = vid && meeting.agenda.some(e => e.time && e.time !== "N/A" && /^\d/.test(e.time));
           return (
             <>
-              <div style={labelStyle}>Agenda Items</div>
+              <h3 style={labelStyle}>Agenda Items</h3>
               <div style={{ marginTop: "4px" }}>
                 {meeting.agenda.map((entry, i) => {
                   const hasTimestamp = anyHasTimestamp && entry.time && entry.time !== "N/A" && /^\d/.test(entry.time);
@@ -1153,7 +1193,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                         hasTimestamp ? (
                           <a href={ytUrl} target="_blank" rel="noreferrer" title={`Watch at ${entry.time}`}
                             style={{
-                              fontFamily: FONT_DATA, fontSize: "11px", fontWeight: 700,
+                              fontFamily: FONT_DATA, fontSize: "12.5px", fontWeight: 700,
                               color: src.accent, minWidth: "50px", textAlign: "right",
                               flexShrink: 0, textDecoration: "none",
                               borderBottom: `1px dashed ${src.accent}`,
@@ -1164,7 +1204,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                           >{entry.time}</a>
                         ) : (
                           <span style={{
-                            fontFamily: FONT_DATA, fontSize: "11px",
+                            fontFamily: FONT_DATA, fontSize: "12.5px",
                             color: "#666", minWidth: "50px", textAlign: "right",
                             flexShrink: 0, lineHeight: 1, paddingTop: "3px",
                           }}>--:--</span>
@@ -1190,7 +1230,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
           onMouseEnter={e => e.currentTarget.style.background = `${src.accent}18`}
           onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? "#fff" : CREAM}
           >
-            <div style={{ fontFamily: FONT_HEADLINE, fontSize: "15px", fontWeight: 700, color: INK, margin: "0 0 10px", paddingBottom: "7px", borderBottom: `2px solid ${RULE}` }}>{d.item}</div>
+            <div style={{ fontFamily: FONT_HEADLINE, fontSize: "16.5px", fontWeight: 700, color: INK, margin: "0 0 10px", paddingBottom: "7px", borderBottom: `2px solid ${RULE}` }}>{d.item}</div>
             <p style={bodyStyle}>{d.body}</p>
           </div>
         ))}
@@ -1237,13 +1277,13 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                       <div style={{ display: "flex", gap: "8px", alignItems: "flex-start" }}>
                         <span style={{
                           fontFamily: FONT_DISPLAY,
-                          fontSize: "10px", letterSpacing: "0.08em",
+                          fontSize: "12px", letterSpacing: "0.08em",
                           color: src.accent, flexShrink: 0,
                           paddingTop: "2px", minWidth: "20px",
                         }}>{topic.number}</span>
                         <span style={{
                           fontFamily: FONT_BODY,
-                          fontSize: "13px", lineHeight: 1.6, color: INK,
+                          fontSize: "15px", lineHeight: 1.6, color: INK,
                         }}>{topic.name}</span>
                       </div>
                       <DocChips docs={topic.docs} accent={src.accent} />
@@ -1271,18 +1311,18 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                           display: "inline-flex", alignItems: "center", justifyContent: "center",
                           width: "18px", height: "18px", minWidth: "18px",
                           background: src.accent, color: "#fff", borderRadius: "50%",
-                          fontFamily: FONT_DISPLAY, fontSize: "10px",
+                          fontFamily: FONT_DISPLAY, fontSize: "12px",
                           marginTop: "2px", flexShrink: 0,
                         }}>{i + 1}</span>
                         <span style={{
                           fontFamily: FONT_BODY,
-                          fontSize: "13px", lineHeight: 1.6, color: INK,
+                          fontSize: "15px", lineHeight: 1.6, color: INK,
                         }}>{action}</span>
                       </div>
                     </div>
                   ))}
                   {actions.length === 0 && (
-                    <div style={{ padding: "16px 14px", fontFamily: FONT_BODY, fontSize: "13px", color: "#666", fontStyle: "italic" }}>
+                    <div style={{ padding: "16px 14px", fontFamily: FONT_BODY, fontSize: "15px", color: "#666", fontStyle: "italic" }}>
                       No formal actions recorded.
                     </div>
                   )}
@@ -1301,7 +1341,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                 <div style={{
                   background: color, padding: "5px 10px", marginBottom: "6px",
                   fontFamily: FONT_DISPLAY,
-                  fontSize: "11px", letterSpacing: "0.12em", color: "#fff",
+                  fontSize: "12.5px", letterSpacing: "0.12em", color: "#fff",
                   textAlign: "center",
                 }}>{label}</div>
                 <div style={{
@@ -1311,7 +1351,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                 }}>{votes.length}</div>
                 <div style={{
                   fontFamily: FONT_BODY,
-                  fontSize: "10px", color: "#888", marginTop: "8px", lineHeight: 1.6,
+                  fontSize: "12px", color: "#666", marginTop: "8px", lineHeight: 1.6,
                   textAlign: "center",
                 }}>
                   {votes.map((n, i) => <div key={i}>{n.trim()}</div>)}
@@ -1340,15 +1380,15 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                 }}>
                   <span style={{
                     fontFamily: FONT_DISPLAY,
-                    fontSize: "12px", letterSpacing: "0.1em",
-                    color: depth === 0 ? src.accent : "#999",
+                    fontSize: "13.5px", letterSpacing: "0.1em",
+                    color: depth === 0 ? src.accent : "#666",
                     flexShrink: 0, minWidth: "24px",
                     paddingTop: "1px",
                   }}>{item.number || (depth > 0 ? "•" : "")}</span>
                   <div style={{ flex: 1 }}>
                     <span style={{
                       fontFamily: depth === 0 ? FONT_HEADLINE : FONT_BODY,
-                      fontSize: depth === 0 ? "14px" : "13px",
+                      fontSize: depth === 0 ? "16px" : "15px",
                       fontWeight: depth === 0 ? 700 : (isEmpty ? 400 : 600),
                       color: isEmpty ? "#666" : INK,
                       fontStyle: "normal",
@@ -1368,12 +1408,12 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                   }}>
                     <div style={{
                       fontFamily: FONT_DISPLAY,
-                      fontSize: "9px", letterSpacing: "0.16em",
+                      fontSize: "11px", letterSpacing: "0.16em",
                       color: src.accent, marginBottom: "7px",
                     }}>PUBLIC COMMENT</div>
                     <p style={{
                       fontFamily: FONT_BODY,
-                      fontSize: "13px", lineHeight: 1.75,
+                      fontSize: "15px", lineHeight: 1.75,
                       color: INK, margin: 0,
                     }}>{meeting.publicComment}</p>
                   </div>
@@ -1397,7 +1437,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                       <VoteChip passed={v.passed} />
                       <span style={{
                         fontFamily: FONT_BODY,
-                        fontSize: "13px", fontWeight: 600, color: INK,
+                        fontSize: "15px", fontWeight: 600, color: INK,
                         fontStyle: "italic", flex: 1,
                       }}>Motion: {v.motion}</span>
                     </div>
@@ -1406,7 +1446,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                       padding: "7px 14px 8px",
                       borderBottom: `1px solid ${RULE}`,
                       fontFamily: FONT_BODY,
-                      fontSize: "12px", color: "#666",
+                      fontSize: "13.5px", color: "#666",
                     }}>
                       Initiated by <strong style={{color: INK}}>{v.initiator}</strong>
                       {v.seconder && <>, seconded by <strong style={{color: INK}}>{v.seconder}</strong></>}
@@ -1422,7 +1462,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                       )}
                       {v.no.length === 0 && (
                         <div style={{ flex: 1, textAlign: "center" }}>
-                          <div style={{ background: "#7B2D2D", padding: "5px 10px", marginBottom: "6px", fontFamily: FONT_DISPLAY, fontSize: "11px", letterSpacing: "0.12em", color: "#fff" }}>No</div>
+                          <div style={{ background: "#7B2D2D", padding: "5px 10px", marginBottom: "6px", fontFamily: FONT_DISPLAY, fontSize: "12.5px", letterSpacing: "0.12em", color: "#fff" }}>No</div>
                           <div style={{ fontFamily: FONT_BODY, fontSize: "28px", fontWeight: 700, color: "#666" }}>0</div>
                         </div>
                       )}
@@ -1443,9 +1483,9 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                       const chip = (
                         <span style={{
                           fontFamily: FONT_DISPLAY,
-                          fontSize: "9px", letterSpacing: "0.1em",
+                          fontSize: "11px", letterSpacing: "0.1em",
                           background: docUrl ? "#fff" : CREAM,
-                          color: docUrl ? src.accent : "#888",
+                          color: docUrl ? src.accent : "#666",
                           border: `1px solid ${docUrl ? src.accent : RULE}`,
                           padding: "3px 8px",
                           display: "inline-flex", alignItems: "center", gap: "4px",
@@ -1494,8 +1534,8 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
 
         {tab === "votes" && hasVotes && (
           <>
-            <div style={{ ...labelStyle, marginBottom: "4px" }}>Motions & Votes</div>
-            <p style={{ ...bodyStyle, color: "#777", marginBottom: "16px", fontSize: "12px" }}>
+            <h3 style={{ ...labelStyle, marginBottom: "4px" }}>Motions & Votes</h3>
+            <p style={{ ...bodyStyle, color: "#5a5a5a", marginBottom: "16px", fontSize: "13.5px" }}>
               Extracted from the meeting {meeting.isAgendaOnly ? "record" : "recording or official minutes"} — see the source documents for the authoritative record.
             </p>
             {meeting.votes.map((v, vi) => (
@@ -1508,10 +1548,10 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                 padding: "12px 16px", marginBottom: "10px",
               }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "10px", flexWrap: "wrap" }}>
-                  <div style={{ fontFamily: FONT_HEADLINE, fontWeight: 700, fontSize: "14px", color: INK, flex: 1, minWidth: "200px" }}>
+                  <div style={{ fontFamily: FONT_HEADLINE, fontWeight: 700, fontSize: "16px", color: INK, flex: 1, minWidth: "200px" }}>
                     {v.item}
                   </div>
-                  <div style={{ fontFamily: FONT_DISPLAY, fontSize: "12px", letterSpacing: "0.1em", whiteSpace: "nowrap",
+                  <div style={{ fontFamily: FONT_DISPLAY, fontSize: "13.5px", letterSpacing: "0.1em", whiteSpace: "nowrap",
                     color: /fail|denied|reject/i.test(v.outcome || "") ? "#7B2D2D"
                          : /tabl|postpon|refer/i.test(v.outcome || "") ? "#8B6914"
                          : "#2D5A3D" }}>
@@ -1519,18 +1559,18 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
                   </div>
                 </div>
                 {v.motion && (
-                  <div style={{ ...bodyStyle, fontSize: "12.5px", marginTop: "6px", color: "#444" }}>{v.motion}</div>
+                  <div style={{ ...bodyStyle, fontSize: "14px", marginTop: "6px", color: "#444" }}>{v.motion}</div>
                 )}
                 {(v.mover || v.second) && (
-                  <div style={{ fontFamily: FONT_BODY, fontSize: "11px", color: "#888", marginTop: "6px", fontStyle: "italic" }}>
+                  <div style={{ fontFamily: FONT_BODY, fontSize: "12.5px", color: "#666", marginTop: "6px", fontStyle: "italic" }}>
                     {v.mover ? `Moved by ${v.mover}` : ""}{v.mover && v.second ? " · " : ""}{v.second ? `Seconded by ${v.second}` : ""}
                   </div>
                 )}
                 {/* Who voted no or abstained: only where the record names them. */}
                 {[["Voted no", v.no], ["Abstained", v.abstain]].map(([label, names]) =>
                   Array.isArray(names) && names.length > 0 && (
-                    <div key={label} style={{ fontFamily: FONT_BODY, fontSize: "12.5px", color: "#444", marginTop: "6px" }}>
-                      <span style={{ fontFamily: FONT_DISPLAY, fontSize: "11px", letterSpacing: "0.1em", color: "#5a5a5a" }}>
+                    <div key={label} style={{ fontFamily: FONT_BODY, fontSize: "14px", color: "#444", marginTop: "6px" }}>
+                      <span style={{ fontFamily: FONT_DISPLAY, fontSize: "12.5px", letterSpacing: "0.1em", color: "#5a5a5a" }}>
                         {label.toUpperCase()}:
                       </span>{" "}
                       {names.join(", ")}
@@ -1542,8 +1582,8 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
         )}
 
                 {tab === "documents" && <>
-          <div style={labelStyle}>Official Documents</div>
-          <p style={{ ...bodyStyle, color: "#777", marginBottom: "18px", marginTop: "4px" }}>
+          <h3 style={labelStyle}>Official Documents</h3>
+          <p style={{ ...bodyStyle, color: "#5a5a5a", marginBottom: "18px", marginTop: "4px" }}>
             Published by {SOURCE_CONFIG[meeting.source].label} and linked from the meeting's YouTube description.
           </p>
           {meeting.docUrl ? (
@@ -1559,8 +1599,8 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
               >
                 <span style={{ fontSize: "26px", lineHeight: 1 }}></span>
                 <div>
-                  <div style={{ fontFamily: FONT_HEADLINE, fontSize: "14px", fontWeight: 700, color: INK, marginBottom: "3px" }}>{"Meeting Agenda & Packet"}</div>
-                  <div style={{ fontFamily: FONT_DISPLAY, fontSize: "10px", letterSpacing: "0.12em", color: src.accent }}>
+                  <div style={{ fontFamily: FONT_HEADLINE, fontSize: "16px", fontWeight: 700, color: INK, marginBottom: "3px" }}>{"Meeting Agenda & Packet"}</div>
+                  <div style={{ fontFamily: FONT_DISPLAY, fontSize: "12px", letterSpacing: "0.12em", color: src.accent }}>
                     {SOURCE_CONFIG[meeting.source].docHost.toUpperCase()} <span aria-hidden="true">{"→ VIEW PDF →"}</span>
                   </div>
                 </div>
@@ -1572,7 +1612,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
         </>}
 
         {INSTANCE.corrections_email && (
-          <div style={{ borderTop: `1px solid ${RULE}`, marginTop: "30px", paddingTop: "14px", fontFamily: FONT_BODY, fontSize: "12px", color: "#5a5a5a", lineHeight: 1.6 }}>
+          <div style={{ borderTop: `1px solid ${RULE}`, marginTop: "30px", paddingTop: "14px", fontFamily: FONT_BODY, fontSize: "13.5px", color: "#5a5a5a", lineHeight: 1.6 }}>
             See something wrong in this summary?{" "}
             <a href={correctionMailto(meeting)}
               onClick={() => track("Correction Link", { source: meeting.source })}
@@ -1585,8 +1625,8 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
   );
 }
 
-const labelStyle = { fontFamily: FONT_DISPLAY, fontSize: "10px", letterSpacing: "0.18em", color: "#5a5a5a", marginBottom: "12px", paddingBottom: "5px", borderBottom: `1px solid ${RULE}` };
-const bodyStyle  = { fontFamily: FONT_BODY, fontSize: "14px", lineHeight: 1.8, color: "#2A2015", margin: 0 };
+const labelStyle = { margin: 0, fontWeight: 400, fontFamily: FONT_DISPLAY, fontSize: "12px", letterSpacing: "0.18em", color: "#5a5a5a", marginBottom: "12px", paddingBottom: "5px", borderBottom: `1px solid ${RULE}` };
+const bodyStyle  = { fontFamily: FONT_BODY, fontSize: "16px", lineHeight: 1.8, color: "#2A2015", margin: 0 };
 
 // ─── Agenda previews (Upcoming panel) ────────────────────────────────────────
 // The engine attaches an optional `preview` to an upcoming record once its
@@ -1646,7 +1686,7 @@ function AgendaPreview({ preview, url, accent, open, onToggle, panelId, describe
           border: "none", cursor: "pointer",
           display: "flex", alignItems: "center", gap: "7px",
           fontFamily: FONT_DISPLAY,
-          fontSize: "11px", letterSpacing: "0.14em",
+          fontSize: "12.5px", letterSpacing: "0.14em",
           color: INK, textAlign: "left",
           outlineOffset: "-2px",   // full-width: keep the focus ring inside the scroller
           transition: "background 0.12s",
@@ -1668,7 +1708,7 @@ function AgendaPreview({ preview, url, accent, open, onToggle, panelId, describe
         padding: "12px 14px 14px",
         overflowWrap: "anywhere",
       }}>
-        <p style={{ fontFamily: FONT_BODY, fontSize: "14px", lineHeight: 1.6, color: "#2A2015" }}>
+        <p style={{ fontFamily: FONT_BODY, fontSize: "16px", lineHeight: 1.6, color: "#2A2015" }}>
           {preview.overview}
         </p>
 
@@ -1685,18 +1725,18 @@ function AgendaPreview({ preview, url, accent, open, onToggle, panelId, describe
                     flexShrink: 0, minWidth: "76px", marginTop: "1px",
                     padding: "3px 6px 2px",
                     fontFamily: FONT_DISPLAY,
-                    fontSize: "11px", letterSpacing: "0.1em", lineHeight: 1.2,
+                    fontSize: "12.5px", letterSpacing: "0.1em", lineHeight: 1.2,
                     textAlign: "center", whiteSpace: "nowrap",
                     background: action.strong ? INK : "transparent",
                     color:      action.strong ? "#fff" : "#4a4a4a",
                     border:     `1px solid ${action.strong ? INK : "#5a5a5a"}`,
                   }}>{action.label}</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontFamily: FONT_BODY, fontSize: "14px", fontWeight: 600, lineHeight: 1.4, color: INK }}>
+                    <div style={{ fontFamily: FONT_BODY, fontSize: "16px", fontWeight: 600, lineHeight: 1.4, color: INK }}>
                       {it.item}
                     </div>
                     {it.why && (
-                      <div style={{ fontFamily: FONT_BODY, fontSize: "13px", lineHeight: 1.55, color: "#2A2015", marginTop: "2px" }}>
+                      <div style={{ fontFamily: FONT_BODY, fontSize: "15px", lineHeight: 1.55, color: "#2A2015", marginTop: "2px" }}>
                         {it.why}
                       </div>
                     )}
@@ -1711,7 +1751,7 @@ function AgendaPreview({ preview, url, accent, open, onToggle, panelId, describe
           <div style={{
             borderTop: `1px solid ${RULE}`,
             marginTop: items.length > 0 ? 0 : "12px", paddingTop: "10px",
-            fontFamily: FONT_BODY, fontSize: "13px", fontWeight: 600, lineHeight: 1.6, color: INK,
+            fontFamily: FONT_BODY, fontSize: "15px", fontWeight: 600, lineHeight: 1.6, color: INK,
           }}>
             {preview.publicComment && <p>Residents can speak at this meeting</p>}
             {preview.closedSession && <p>Includes a closed session</p>}
@@ -1722,7 +1762,7 @@ function AgendaPreview({ preview, url, accent, open, onToggle, panelId, describe
           borderTop: `1px solid ${RULE}`,
           marginTop: (items.length > 0 && !preview.publicComment && !preview.closedSession) ? 0 : "10px",
           paddingTop: "10px",
-          fontFamily: FONT_BODY, fontSize: "12px", lineHeight: 1.6, color: "#5a5a5a",
+          fontFamily: FONT_BODY, fontSize: "13.5px", lineHeight: 1.6, color: "#5a5a5a",
         }}>
           Drafted by software from the posted agenda{draftedOn ? ` on ${draftedOn}` : ""}. Agendas change; check{" "}
           {url
@@ -1792,13 +1832,13 @@ function OlderMeetings({ search, sourceFilter }) {
   // A new search or filter starts the list over from the top.
   useEffect(() => { setShown(OLDER_STEP); }, [query, sourceFilter, issue]);
 
-  const label = { fontFamily: FONT_DISPLAY, fontSize: "10px", letterSpacing: "0.16em", color: "#5a5a5a" };
+  const label = { fontFamily: FONT_DISPLAY, fontSize: "12px", letterSpacing: "0.16em", color: "#5a5a5a" };
   if (!active) {
     return (
       <button type="button" onClick={() => { track("Archive", { action: "browse" }); setOpen(true); }} style={{
         display: "block", width: "100%", padding: "14px", cursor: "pointer", textAlign: "center",
         background: CREAM, border: "none", borderTop: `2px solid ${RULE}`,
-        fontFamily: FONT_DISPLAY, fontSize: "12px", letterSpacing: "0.16em", color: TEAL,
+        fontFamily: FONT_DISPLAY, fontSize: "13.5px", letterSpacing: "0.16em", color: TEAL,
       }}>
         BROWSE OLDER MEETINGS <span aria-hidden="true">▾</span>
       </button>
@@ -1824,26 +1864,26 @@ function OlderMeetings({ search, sourceFilter }) {
         {ISSUES.length > 0 && (
           <select value={issue} aria-label="Filter older meetings by issue"
             onChange={e => { track("Archive", { action: "issue", issue: e.target.value }); setIssue(e.target.value); }}
-            style={{ fontFamily: FONT_BODY, fontSize: "12px", padding: "4px 6px", border: `1px solid ${RULE}`, background: "#fff", color: INK, maxWidth: "100%" }}>
+            style={{ fontFamily: FONT_BODY, fontSize: "13.5px", padding: "4px 6px", border: `1px solid ${RULE}`, background: "#fff", color: INK, maxWidth: "100%" }}>
             <option value="all">All issues</option>
             {ISSUES.map(i => <option key={i.key} value={i.key}>{i.label}</option>)}
           </select>
         )}
       </div>
       {load.status === "loading" && (
-        <div style={{ padding: "4px 14px 16px", fontFamily: FONT_BODY, fontSize: "13px", color: "#5a5a5a" }}>Loading older meetings…</div>
+        <div style={{ padding: "4px 14px 16px", fontFamily: FONT_BODY, fontSize: "15px", color: "#5a5a5a" }}>Loading older meetings…</div>
       )}
       {load.status === "error" && (
-        <div role="alert" style={{ padding: "4px 14px 16px", fontFamily: FONT_BODY, fontSize: "13px", color: "#5a5a5a" }}>
+        <div role="alert" style={{ padding: "4px 14px 16px", fontFamily: FONT_BODY, fontSize: "15px", color: "#5a5a5a" }}>
           Older meetings could not be loaded.{" "}
           <button type="button" onClick={() => setAttempt(n => n + 1)}
-            style={{ background: "none", border: "none", padding: 0, cursor: "pointer", color: TEAL, fontFamily: FONT_BODY, fontSize: "13px", textDecoration: "underline" }}>
+            style={{ background: "none", border: "none", padding: 0, cursor: "pointer", color: TEAL, fontFamily: FONT_BODY, fontSize: "15px", textDecoration: "underline" }}>
             Try again
           </button>
         </div>
       )}
       {load.status === "ready" && rows.length === 0 && (
-        <div style={{ padding: "4px 14px 16px", fontFamily: FONT_BODY, fontSize: "13px", color: "#5a5a5a" }}>
+        <div style={{ padding: "4px 14px 16px", fontFamily: FONT_BODY, fontSize: "15px", color: "#5a5a5a" }}>
           No older meetings match.
         </div>
       )}
@@ -1853,13 +1893,13 @@ function OlderMeetings({ search, sourceFilter }) {
           .toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }).toUpperCase();
         const body = (
           <>
-            <div style={{ fontFamily: FONT_DISPLAY, fontSize: "10.5px", letterSpacing: "0.12em", color: "#5a5a5a" }}>
+            <div style={{ fontFamily: FONT_DISPLAY, fontSize: "12.5px", letterSpacing: "0.12em", color: "#5a5a5a" }}>
               {when}{" · "}<span style={{ color: src.accent }}>{src.label.toUpperCase()}</span>
               {r.agendaOnly && <>{" · "}AGENDA ONLY</>}
             </div>
-            <div style={{ fontFamily: FONT_HEADLINE, fontWeight: 700, fontSize: "14px", color: INK, margin: "2px 0 3px" }}>{r.title}</div>
+            <div style={{ fontFamily: FONT_HEADLINE, fontWeight: 700, fontSize: "16px", color: INK, margin: "2px 0 3px" }}>{r.title}</div>
             <div style={{
-              fontFamily: FONT_BODY, fontSize: "12.5px", color: "#444", lineHeight: 1.45,
+              fontFamily: FONT_BODY, fontSize: "14px", color: "#444", lineHeight: 1.45,
               display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden",
             }}>{r.overview}</div>
           </>
@@ -1876,7 +1916,7 @@ function OlderMeetings({ search, sourceFilter }) {
         <button type="button" onClick={() => setShown(n => n + OLDER_STEP)} style={{
           display: "block", width: "100%", padding: "12px", cursor: "pointer", textAlign: "center",
           background: CREAM, border: "none", borderTop: `1px solid ${RULE}`,
-          fontFamily: FONT_DISPLAY, fontSize: "11px", letterSpacing: "0.14em", color: TEAL,
+          fontFamily: FONT_DISPLAY, fontSize: "12.5px", letterSpacing: "0.14em", color: TEAL,
         }}>
           SHOW {Math.min(OLDER_STEP, rows.length - shown)} MORE
         </button>
@@ -1924,10 +1964,10 @@ function ChancesToSpeak({ sourceKey, today, dateLabel }) {
       border: `1px solid ${RULE}`, borderLeft: `4px solid ${TEAL}`,
     }}>
       <div style={{ padding: "10px 12px 8px", borderBottom: `1px solid ${RULE}` }}>
-        <div style={{ fontFamily: FONT_DISPLAY, fontSize: "13px", letterSpacing: "0.16em", color: INK }}>
+        <div style={{ fontFamily: FONT_DISPLAY, fontSize: "15px", letterSpacing: "0.16em", color: INK }}>
           YOUR CHANCE TO SPEAK
         </div>
-        <div style={{ fontFamily: FONT_BODY, fontSize: "12px", color: "#5a5a5a", marginTop: "3px", lineHeight: 1.45 }}>
+        <div style={{ fontFamily: FONT_BODY, fontSize: "13.5px", color: "#5a5a5a", marginTop: "3px", lineHeight: 1.45 }}>
           {withHearing.length === 0
             ? `No public hearings are on agendas in the next ${CHANCE_DAYS} days.`
             : `Public hearings on agendas in the next ${CHANCE_DAYS} days.`}
@@ -1938,20 +1978,20 @@ function ChancesToSpeak({ sourceKey, today, dateLabel }) {
         const src = SOURCE_CONFIG[ev.source];
         const body = (
           <>
-            <div style={{ fontFamily: FONT_DISPLAY, fontSize: "10.5px", letterSpacing: "0.12em", color: "#5a5a5a" }}>
+            <div style={{ fontFamily: FONT_DISPLAY, fontSize: "12.5px", letterSpacing: "0.12em", color: "#5a5a5a" }}>
               {dateLabel(ev.date)}{ev.time ? ` · ${ev.time}` : ""}{" · "}
               <span style={{ color: src.accent }}>{src.label.toUpperCase()}</span>
             </div>
-            <div style={{ fontFamily: FONT_HEADLINE, fontWeight: 700, fontSize: "14px", color: INK, margin: "2px 0 3px" }}>
+            <div style={{ fontFamily: FONT_HEADLINE, fontWeight: 700, fontSize: "16px", color: INK, margin: "2px 0 3px" }}>
               {ev.name}
             </div>
             {hearings.map((h, hi) => (
-              <div key={hi} style={{ fontFamily: FONT_BODY, fontSize: "12.5px", color: "#333", lineHeight: 1.45 }}>
+              <div key={hi} style={{ fontFamily: FONT_BODY, fontSize: "14px", color: "#333", lineHeight: 1.45 }}>
                 <strong>Public hearing:</strong> {h}
               </div>
             ))}
             {hearings.length === 0 && (
-              <div style={{ fontFamily: FONT_BODY, fontSize: "12.5px", color: "#333" }}>Public comment period</div>
+              <div style={{ fontFamily: FONT_BODY, fontSize: "14px", color: "#333" }}>Public comment period</div>
             )}
           </>
         );
@@ -1975,7 +2015,7 @@ function ChancesToSpeak({ sourceKey, today, dateLabel }) {
         <button type="button" aria-expanded={showAll} onClick={() => setShowAll(s => !s)} style={{
           display: "block", width: "100%", padding: "8px 12px", cursor: "pointer",
           background: CREAM, border: "none", borderTop: shown.length ? `1px solid ${RULE}` : "none",
-          fontFamily: FONT_DISPLAY, fontSize: "11px", letterSpacing: "0.14em", color: TEAL, textAlign: "left",
+          fontFamily: FONT_DISPLAY, fontSize: "12.5px", letterSpacing: "0.14em", color: TEAL, textAlign: "left",
         }}>
           {showAll
             ? "HIDE PUBLIC COMMENT PERIODS"
@@ -2043,10 +2083,10 @@ function UpcomingMeetings({ isMobile }) {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{
             fontFamily: FONT_DISPLAY,
-            fontSize: "10px", letterSpacing: "0.12em",
+            fontSize: "12px", letterSpacing: "0.12em",
             color: "#5a5a5a", display: "flex", alignItems: "center", gap: "6px",
           }}>
-            <span style={{ color: TEAL, fontSize: "11px" }}></span>
+            <span style={{ color: TEAL, fontSize: "12.5px" }}></span>
             {allUpcoming.length} MEETINGS SCHEDULED
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
@@ -2056,11 +2096,11 @@ function UpcomingMeetings({ isMobile }) {
               title={`Subscribe: every upcoming meeting from all ${GOV_COUNT_WORD} governments, auto-updating in your calendar app`}
               style={{
                 fontFamily: FONT_DISPLAY,
-                fontSize: "10px", letterSpacing: "0.12em",
+                fontSize: "12px", letterSpacing: "0.12em",
                 color: TEAL, textDecoration: "none",
                 display: "flex", alignItems: "center", gap: "4px",
               }}>
-              <span aria-hidden="true" style={{ fontSize: "11px" }}>📅</span> SUBSCRIBE
+              <span aria-hidden="true" style={{ fontSize: "12.5px" }}>📅</span> SUBSCRIBE
             </a>
             {(() => {
               // Calendar destination follows the source filter so the link
@@ -2070,11 +2110,11 @@ function UpcomingMeetings({ isMobile }) {
                 <a href={CAL_URLS[upFilter] || CAL_URLS.all} target="_blank" rel="noreferrer"
                   style={{
                     fontFamily: FONT_DISPLAY,
-                    fontSize: "10px", letterSpacing: "0.12em",
+                    fontSize: "12px", letterSpacing: "0.12em",
                     color: TEAL, textDecoration: "none",
                     display: "flex", alignItems: "center", gap: "4px",
                   }}>
-                  {calLabel} <span aria-hidden="true" style={{ fontSize: "11px" }}>{"›"}</span>
+                  {calLabel} <span aria-hidden="true" style={{ fontSize: "12.5px" }}>{"›"}</span>
                 </a>
               );
             })()}
@@ -2109,7 +2149,7 @@ function UpcomingMeetings({ isMobile }) {
                 <span style={{
                   position: "relative",
                   fontFamily:    FONT_DISPLAY,
-                  fontSize:      isImminent ? "13px" : "12px",
+                  fontSize:      isImminent ? "15px" : "13.5px",
                   letterSpacing: "0.2em",
                   color:         isImminent ? "#fff" : INK,
                   background:    isImminent ? INK : CREAM,
@@ -2196,7 +2236,7 @@ function UpcomingMeetings({ isMobile }) {
                             <div style={{ flex: 1, minWidth: 0, paddingRight: "48px" }}>
                               <div id={nameId} style={{
                                 fontFamily: FONT_HEADLINE,
-                                fontSize: "13px", fontWeight: 600,
+                                fontSize: "15px", fontWeight: 600,
                                 color: INK, lineHeight: 1.3,
                                 // Wrap to up to two lines instead of clipping to
                                 // one, so long committee names show in full.
@@ -2209,19 +2249,19 @@ function UpcomingMeetings({ isMobile }) {
                                 {ev.time && (
                                   <span style={{
                                     fontFamily: FONT_DISPLAY,
-                                    fontSize: "10px", letterSpacing: "0.1em", color: "#5a5a5a",
+                                    fontSize: "12px", letterSpacing: "0.1em", color: "#5a5a5a",
                                   }}> {ev.time}</span>
                                 )}
                                 <span style={{
                                   fontFamily: FONT_DISPLAY,
-                                  fontSize: "10px", letterSpacing: "0.1em",
+                                  fontSize: "12px", letterSpacing: "0.1em",
                                   color: src.accent, fontWeight: 600,
                                 }}>{src.label}</span>
                               </div>
                             </div>
 
 
-                            <span aria-hidden="true" style={{ color: "#5a5a5a", fontSize: "14px", flexShrink: 0 }}>{"›"}</span>
+                            <span aria-hidden="true" style={{ color: "#5a5a5a", fontSize: "16px", flexShrink: 0 }}>{"›"}</span>
                           </div>
                         </a>
 
@@ -2235,7 +2275,7 @@ function UpcomingMeetings({ isMobile }) {
                             border: `1px solid ${isOpen ? src.accent : "#ddd"}`,
                             color: isOpen ? "#fff" : "#666",
                             fontFamily: FONT_DISPLAY,
-                            fontSize: "9px", letterSpacing: "0.1em",
+                            fontSize: "11px", letterSpacing: "0.1em",
                             padding: "3px 8px",
                             cursor: "pointer",
                             transition: "all 0.15s",
@@ -2265,7 +2305,7 @@ function UpcomingMeetings({ isMobile }) {
                           }}>
                             <div style={{
                               fontFamily: FONT_DISPLAY,
-                              fontSize: "9px", letterSpacing: "0.14em",
+                              fontSize: "11px", letterSpacing: "0.14em",
                               color: "#5a5a5a", padding: "7px 12px 5px",
                               borderBottom: `1px solid ${RULE}`,
                             }}>ADD TO CALENDAR</div>
@@ -2292,7 +2332,7 @@ function UpcomingMeetings({ isMobile }) {
                                 <img src={opt.icon} alt={opt.label} style={{ width: "16px", height: "16px", flexShrink: 0 }} />
                                 <span style={{
                                   fontFamily: FONT_DISPLAY,
-                                  fontSize: "10px", letterSpacing: "0.1em",
+                                  fontSize: "12px", letterSpacing: "0.1em",
                                   color: INK,
                                 }}>{opt.label}</span>
                               </a>
@@ -2419,7 +2459,7 @@ function SponsorModal({ open, onClose, isMobile }) {
 
         <div style={{
           fontFamily: FONT_DISPLAY,
-          fontSize: "11px", letterSpacing: "0.18em",
+          fontSize: "12.5px", letterSpacing: "0.18em",
           color: TEAL, marginBottom: "8px",
         }}>SPONSORSHIP</div>
 
@@ -2432,7 +2472,7 @@ function SponsorModal({ open, onClose, isMobile }) {
 
         <p style={{
           fontFamily: FONT_BODY,
-          fontSize: "14px", lineHeight: 1.6, color: "#2A2015",
+          fontSize: "16px", lineHeight: 1.6, color: "#2A2015",
           margin: "0 0 18px",
         }}>
           Reach {INSTANCE.newsroom} readers who care about local
@@ -2442,7 +2482,7 @@ function SponsorModal({ open, onClose, isMobile }) {
 
         <div style={{
           fontFamily: "'JetBrains Mono', Menlo, Consolas, monospace",
-          fontSize: "13px", color: INK,
+          fontSize: "15px", color: INK,
           background: "#fff", border: `1px solid ${RULE}`,
           padding: "8px 12px", marginBottom: "16px",
           wordBreak: "break-all",
@@ -2457,7 +2497,7 @@ function SponsorModal({ open, onClose, isMobile }) {
               display: "inline-flex", alignItems: "center", justifyContent: "center",
               background: TEAL, color: "#fff", textDecoration: "none",
               fontFamily: FONT_DISPLAY,
-              fontSize: "12px", letterSpacing: "0.14em",
+              fontSize: "13.5px", letterSpacing: "0.14em",
               padding: "10px 14px",
               transition: "opacity 0.15s",
             }}
@@ -2471,7 +2511,7 @@ function SponsorModal({ open, onClose, isMobile }) {
               flex: "1 1 0", minWidth: "120px",
               border: `1px solid ${INK}`, background: "#fff", color: INK,
               fontFamily: FONT_DISPLAY,
-              fontSize: "12px", letterSpacing: "0.14em",
+              fontSize: "13.5px", letterSpacing: "0.14em",
               padding: "10px 14px",
               cursor: "pointer",
               transition: "all 0.15s",
@@ -2516,21 +2556,21 @@ function BookmarkButton({ isMobile }) {
         style={{
           display: "flex", alignItems: "center", gap: "5px",
           fontFamily: FONT_DISPLAY,
-          fontSize: isMobile ? "11px" : "12px", letterSpacing: "0.1em",
-          color: "#fff", background: "rgba(255,255,255,0.14)",
+          fontSize: isMobile ? "12.5px" : "13.5px", letterSpacing: "0.1em",
+          color: "#fff", background: "rgba(0,0,0,0.12)",
           border: "1px solid rgba(255,255,255,0.55)", borderRadius: "4px",
           padding: isMobile ? "4px 8px" : "5px 11px", cursor: "pointer",
           whiteSpace: "nowrap", lineHeight: 1,
         }}
       >
-        <span aria-hidden="true" style={{ fontSize: isMobile ? "12px" : "13px" }}>★</span>
+        <span aria-hidden="true" style={{ fontSize: isMobile ? "13.5px" : "15px" }}>★</span>
         {isMobile ? "SAVE" : "BOOKMARK"}
       </button>
       {hint && (
         <div role="status" style={{
           position: "absolute", top: "calc(100% + 6px)", right: 0, zIndex: 50,
           background: INK, color: "#fff",
-          fontFamily: FONT_BODY, fontSize: "12px", lineHeight: 1.4,
+          fontFamily: FONT_BODY, fontSize: "13.5px", lineHeight: 1.4,
           padding: "8px 11px", borderRadius: "5px", width: "max-content",
           maxWidth: "210px", boxShadow: "0 4px 14px rgba(0,0,0,0.28)",
         }}>
@@ -2555,7 +2595,7 @@ function SponsorStrip({ isMobile }) {
       }}>
         <span style={{
           fontFamily: FONT_BODY,
-          fontSize: isMobile ? "12px" : "13px",
+          fontSize: isMobile ? "13.5px" : "15px",
           color: "#3a3a3a", lineHeight: 1.4,
         }}>{SPONSOR.prompt}</span>
         <button
@@ -2564,7 +2604,7 @@ function SponsorStrip({ isMobile }) {
           style={{
             background: "transparent", border: "none", cursor: "pointer",
             fontFamily: FONT_DISPLAY,
-            fontSize: isMobile ? "12px" : "13px", letterSpacing: "0.14em",
+            fontSize: isMobile ? "13.5px" : "15px", letterSpacing: "0.14em",
             color: TEAL, padding: "2px 4px",
             display: "inline-flex", alignItems: "center", gap: "4px",
           }}
@@ -2697,9 +2737,9 @@ function Tracker() {
                 {INSTANCE.tagline && (
                   <span style={{
                     fontFamily: FONT_DISPLAY,
-                    fontSize: isMobile ? "9px" : "10px",
+                    fontSize: isMobile ? "11px" : "12px",
                     letterSpacing: "0.14em",
-                    color: "rgba(255,255,255,0.5)",
+                    color: "rgba(255,255,255,0.92)",
                     whiteSpace: "nowrap",
                   }}>{INSTANCE.tagline}</span>
                 )}
@@ -2707,18 +2747,18 @@ function Tracker() {
             </a>
             <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "6px" }}>
               <BookmarkButton isMobile={isMobile} />
-              <div style={{ fontFamily: FONT_DISPLAY, fontSize: isMobile ? "13px" : "16px", letterSpacing: "0.12em", color: "#fff" }}>
+              <div style={{ fontFamily: FONT_DISPLAY, fontSize: isMobile ? "15px" : "17px", letterSpacing: "0.12em", color: "#fff" }}>
                 {new Date().toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}).toUpperCase()}
               </div>
             </div>
           </div>
 
-          <div style={{ padding: isMobile ? "7px 16px 10px" : "7px 24px 12px", display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" }}>
-            <span style={{ fontFamily: FONT_DISPLAY, fontSize: isMobile ? "20px" : "28px", color: "#fff", letterSpacing: "0.08em", lineHeight: 1 }}>{TITLE_LINE_1}</span>
+          <h1 style={{ margin: 0, fontWeight: 400, padding: isMobile ? "7px 16px 10px" : "7px 24px 12px", display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" }}>
+            <span style={{ fontFamily: FONT_DISPLAY, fontSize: isMobile ? "20px" : "28px", color: "#fff", letterSpacing: "0.08em", lineHeight: 1 }}>{TITLE_LINE_1}</span>{" "}
             {TITLE_LINE_2 && (
               <span style={{ fontFamily: FONT_DISPLAY, fontSize: isMobile ? "20px" : "28px", color: "#fff", letterSpacing: "0.08em", lineHeight: 1 }}>{TITLE_LINE_2}</span>
             )}
-          </div>
+          </h1>
         </header>
 
         {SPONSOR && <SponsorStrip isMobile={isMobile} />}
@@ -2751,7 +2791,7 @@ function Tracker() {
                       style={{
                         flex: 1, border: "none", cursor: "pointer",
                         fontFamily: FONT_DISPLAY,
-                        fontSize: "12px", letterSpacing: "0.16em",
+                        fontSize: "13.5px", letterSpacing: "0.16em",
                         padding: "11px 0",
                         background: active ? "rgba(255,255,255,0.18)" : "transparent",
                         color: active ? "#fff" : "rgba(255,255,255,0.45)",
@@ -2775,13 +2815,13 @@ function Tracker() {
                       display: "block", width: "100%", textAlign: "left", cursor: "pointer",
                       background: "#fff", border: `1px solid ${RULE}`, borderLeft: `4px solid ${TEAL}`,
                       padding: "8px 10px", marginBottom: "10px",
-                      fontFamily: FONT_DISPLAY, fontSize: "11px", letterSpacing: "0.12em", color: INK,
+                      fontFamily: FONT_DISPLAY, fontSize: "12.5px", letterSpacing: "0.12em", color: INK,
                     }}>
                     YOUR CHANCE TO SPEAK: {chanceCount} MEETING{chanceCount === 1 ? "" : "S"} IN THE NEXT {CHANCE_DAYS} DAYS{" "}
                     <span aria-hidden="true" style={{ color: TEAL }}>›</span>
                   </button>
                 )}
-                <div style={{ fontFamily: FONT_DISPLAY, fontSize: "10px", letterSpacing: "0.18em", color: "#5a5a5a", marginBottom: "10px" }}>RECENT MEETINGS</div>
+                <h2 style={{ margin: "0 0 10px", fontWeight: 400, fontFamily: FONT_DISPLAY, fontSize: "12px", letterSpacing: "0.18em", color: "#5a5a5a" }}>RECENT MEETINGS</h2>
                 <SourceFilter value={sourceFilter} onChange={setSourceFilter} panel="recent" isMobile={isMobile} />
                 <div style={{ position: "relative" }}>
                   <input
@@ -2794,7 +2834,7 @@ function Tracker() {
                       width: "100%", padding: "8px 32px 8px 12px",
                       border: `1px solid ${RULE}`,
                       fontFamily: FONT_BODY,
-                      fontSize: "16px", color: INK,
+                      fontSize: "17px", color: INK,
                       background: "#fff", outline: "none",
                     }}
                     onFocus={e => e.target.style.borderColor=TEAL}
@@ -2821,8 +2861,8 @@ function Tracker() {
               <div style={{ flex: 1, overflowY: "auto", WebkitOverflowScrolling: "touch", minHeight: 0 }}>
                 {cards.length === 0
                   ? (
-                    <div style={{ padding: "32px 18px", color: "#5a5a5a", fontFamily: FONT_BODY, fontSize: "14px", lineHeight: 1.55, textAlign: "center" }}>
-                      <div style={{ fontFamily: FONT_DISPLAY, fontSize: "13px", letterSpacing: "0.14em", color: "#5a5a5a", marginBottom: "8px" }}>NO MATCHES</div>
+                    <div style={{ padding: "32px 18px", color: "#5a5a5a", fontFamily: FONT_BODY, fontSize: "16px", lineHeight: 1.55, textAlign: "center" }}>
+                      <div style={{ fontFamily: FONT_DISPLAY, fontSize: "15px", letterSpacing: "0.14em", color: "#5a5a5a", marginBottom: "8px" }}>NO MATCHES</div>
                       {search
                         ? <>No recent meetings match <em>&ldquo;{search}&rdquo;</em>. Older meetings are searched below.</>
                         : sourceFilter !== "all"
@@ -2854,11 +2894,11 @@ function Tracker() {
 
 
               <div style={{ padding: "10px 14px 12px", borderTop: `1px solid ${RULE}`, background: CREAM }}>
-                <div style={{ fontFamily: FONT_DISPLAY, fontSize: "9px", letterSpacing: "0.12em", color: "#5a5a5a", marginBottom: "5px" }}>
+                <div style={{ fontFamily: FONT_DISPLAY, fontSize: "11px", letterSpacing: "0.12em", color: "#5a5a5a", marginBottom: "5px" }}>
                   {NEW_COUNT} NEW <span aria-hidden="true">·</span> {MEETING_COUNT} TOTAL
                   {BUILD_STAMP && <> <span aria-hidden="true">·</span> UPDATED {BUILD_STAMP}</>}
                 </div>
-                <div style={{ fontFamily: FONT_BODY, fontSize: "10px", color: "#666", lineHeight: 1.55 }}>
+                <div style={{ fontFamily: FONT_BODY, fontSize: "12px", color: "#666", lineHeight: 1.55 }}>
                   Coverage of{" "}
                   {JURISDICTIONS.flatMap((j, i, arr) => {
                     const sc = SOURCE_CONFIG[j.key];
@@ -2869,12 +2909,12 @@ function Tracker() {
                     const sep = i < arr.length - 1 ? (i === arr.length - 2 ? ", and " : ", ") : "";
                     return sep ? [link, sep] : [link];
                   })}
-                  {" "}meetings. Details are scraped from public agendas, minutes, and recordings — these summaries are not a substitute for official minutes.
+                  {" "}meetings. Summaries are AI-assisted: software writes them from public agendas, recordings, minutes and vote records. They are not a substitute for official minutes.
                 </div>
                 {/* A funder's credit, in the funder's approved wording
                     (instance.credit_line). Nothing is shown without one. */}
                 {INSTANCE.credit_line && INSTANCE.credit_line.text && (
-                  <div style={{ fontFamily: FONT_BODY, fontSize: "10px", color: "#666", lineHeight: 1.55, marginTop: "6px" }}>
+                  <div style={{ fontFamily: FONT_BODY, fontSize: "12px", color: "#666", lineHeight: 1.55, marginTop: "6px" }}>
                     {INSTANCE.credit_line.url
                       ? <a href={INSTANCE.credit_line.url} target="_blank" rel="noreferrer"
                           onClick={() => track("Outbound Link", { source: "all", kind: "CREDIT LINE" })}
@@ -2903,8 +2943,8 @@ function Tracker() {
                     }} />
                 : (
                   <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: CREAM, gap: "14px", padding: "0 24px", textAlign: "center" }}>
-                    <div style={{ fontFamily: FONT_DISPLAY, fontSize: "42px", letterSpacing: "0.08em", color: "#9c9387", lineHeight: 1 }}>SELECT A MEETING</div>
-                    <div style={{ fontFamily: FONT_BODY, fontSize: "15px", color: "#5a5a5a", maxWidth: "440px", lineHeight: 1.55 }}>
+                    <div style={{ fontFamily: FONT_DISPLAY, fontSize: "42px", letterSpacing: "0.08em", color: "#857c70", lineHeight: 1 }}>SELECT A MEETING</div>
+                    <div style={{ fontFamily: FONT_BODY, fontSize: "16.5px", color: "#5a5a5a", maxWidth: "440px", lineHeight: 1.55 }}>
                       Pick a meeting from the list to read the agenda, key discussions, public comment, and recorded votes.
                     </div>
                   </div>
@@ -2929,7 +2969,7 @@ function BootLoading() {
       height: "100%", minHeight: "100vh",
       display: "flex", alignItems: "center", justifyContent: "center",
       background: "var(--background, #fff)",
-      fontFamily: "Georgia, serif", fontSize: "15px", color: "#5a5a5a",
+      fontFamily: "Georgia, serif", fontSize: "16.5px", color: "#5a5a5a",
     }}>Loading…</div>
   );
 }
@@ -2946,7 +2986,7 @@ function BootError({ file }) {
         <div style={{ fontSize: "18px", fontWeight: 700, marginBottom: "10px" }}>
           This tracker failed to start
         </div>
-        <div style={{ fontSize: "14px", lineHeight: 1.6 }}>
+        <div style={{ fontSize: "16px", lineHeight: 1.6 }}>
           A required file could not be loaded:{" "}
           <code style={{ fontFamily: "monospace", background: "#f2f2f2", padding: "2px 6px" }}>{BASE_URL}{file}</code>
           <br />
@@ -2971,11 +3011,11 @@ function RenderError() {
         <div style={{ fontSize: "18px", fontWeight: 700, marginBottom: "10px" }}>
           The meeting tracker could not be displayed
         </div>
-        <div style={{ fontSize: "14px", lineHeight: 1.6, marginBottom: "16px" }}>
+        <div style={{ fontSize: "16px", lineHeight: 1.6, marginBottom: "16px" }}>
           Something went wrong while showing this page. Reloading usually fixes it.
         </div>
         <button type="button" onClick={() => window.location.reload()} style={{
-          fontFamily: "Georgia, serif", fontSize: "14px", padding: "8px 18px", cursor: "pointer",
+          fontFamily: "Georgia, serif", fontSize: "16px", padding: "8px 18px", cursor: "pointer",
           background: "#1a1a1a", color: "#fff", border: "none",
         }}>Reload</button>
       </div>
@@ -3029,7 +3069,7 @@ export default function App() {
         position: "fixed", bottom: "10px", left: "50%", transform: "translateX(-50%)",
         zIndex: 1000, pointerEvents: "none", whiteSpace: "nowrap",
         background: THEME.ink, color: THEME.background,
-        fontFamily: "var(--font-display)", fontSize: "13px", letterSpacing: "0.12em",
+        fontFamily: "var(--font-display)", fontSize: "15px", letterSpacing: "0.12em",
         padding: "7px 14px", borderRadius: "4px", boxShadow: "0 1px 8px rgba(0,0,0,0.4)",
       }}>
         PREVIEW · NOT PUBLISHED · INCLUDES BOARDS UNDER REVIEW

@@ -402,6 +402,15 @@ index.html's head at build time by the `gavel-instance-head` plugin in
 `frontend/vite.config.js`, for link previews and crawlers that don't run JS},
 `analytics` {plausible_domain}, `sponsor` {prompt, button, email, subject}.
 
+Colours are a starting point, not the last word: the frontend deepens
+`theme.primary`, each jurisdiction's `accent` and a committee bar's `bg` in
+small steps until they have 4.5:1 contrast (WCAG AA) as text on
+`theme.background` or under white labels (`_readable` in App.jsx); a colour
+that already passes is untouched. No text is set under 11px, the page has
+real headings (h1 the tracker's name, h2 the panel and the open meeting, h3
+its sections), and every summary opens with a line saying it is AI-assisted
+and what record it was written from.
+
 Other optional fields, all validated at load:
 - `instance.ics_uid_domain` (default `"gavel"`; letters, digits, dots,
   hyphens): suffix of every calendar-feed UID (`<hash>@<domain>`).
