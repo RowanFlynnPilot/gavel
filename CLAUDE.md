@@ -104,6 +104,14 @@ WPR is Instance Zero and the permanent reference deployment.
   (Plausible) and alert subscribers are named in the report as not included.
   Hidden boards are left out of every count except spend unless
   `--include-hidden` is given.
+- `python -m engine.baseline --from YYYY-MM-DD --to YYYY-MM-DD [--out-dir
+  data/baseline] [--force]` — freezes a closed period as the baseline later
+  reports are compared with: `<YYYY-MM of --to>.md` and `.json` holding the
+  funder report for the period, the coverage check for its last calendar
+  month, and a table of the numbers only the analytics and mailing services
+  have, for a person to fill in. Written once: it refuses to overwrite an
+  existing baseline, because the records it counts from keep changing. Run by
+  hand when a grant period opens; committed with the data. No API calls.
 - `python -m engine.coverage [--month YYYY-MM | --from D --to D] [--out FILE]
   [--json] [--include-hidden]` — the monthly coverage check (default: last
   calendar month). Per board and per meeting: was it on the tracker (and, for a
@@ -328,6 +336,7 @@ engine/
 ├── report.py            funder report for a period (no API calls)
 ├── archive.py           data/archive.json: every summarized meeting in brief
 ├── coverage.py          monthly coverage check: agenda before, summary after
+├── baseline.py          a closed period's report and coverage, frozen once
 ├── alerts.py            data/alerts.json: what is new enough to tell a subscriber
 ├── portal_votes.py      each member's vote from the portal, for recorded meetings
 ├── tipsheet.py          weekly reporter tip sheet (no API calls)
