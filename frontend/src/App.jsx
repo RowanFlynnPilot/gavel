@@ -69,6 +69,9 @@ let HEADER_BORDER = "#000";
 // _applyConfig — CI rebuilds on every pipeline run, so a stale stamp means
 // the pipeline has stopped.
 let BUILD_STAMP   = "";
+// The "How this works" page (engine.about), written beside the meeting pages
+// when the instance has them; "" when it has none.
+let ABOUT_URL     = "";
 let TITLE_LINE_1  = "";
 let TITLE_LINE_2  = "";
 let GOV_COUNT_WORD = "";
@@ -207,6 +210,7 @@ function _applyConfig(config, meetings, upcoming) {
   document.body.style.fontFamily = "var(--font-body)";
 
   INK_RAW       = THEME.ink;
+  ABOUT_URL     = config.seo && config.seo.pages_base_url ? BASE_URL + "about/" : "";
   HEADER_BORDER = _darkenHex(THEME.primary_dark, 0.7);
 
   // Web fonts (production shipped these as static tags in index.html).
@@ -2910,6 +2914,12 @@ function Tracker() {
                     return sep ? [link, sep] : [link];
                   })}
                   {" "}meetings. Summaries are AI-assisted: software writes them from public agendas, recordings, minutes and vote records. They are not a substitute for official minutes.
+                  {ABOUT_URL && <>
+                    {" "}
+                    <a href={ABOUT_URL} target="_blank" rel="noreferrer"
+                       onClick={() => track("Outbound Link", { source: "all", kind: "HOW THIS WORKS" })}
+                       style={{ color: "#555", textDecoration: "underline", whiteSpace: "nowrap" }}>How this works</a>
+                  </>}
                 </div>
                 {/* A funder's credit, in the funder's approved wording
                     (instance.credit_line). Nothing is shown without one. */}

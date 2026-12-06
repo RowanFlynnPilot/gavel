@@ -53,6 +53,15 @@ WPR is Instance Zero and the permanent reference deployment.
   reads) and, when `instance.corrections_email` is set, a "Request a
   correction" mailto; `refresh_archive_footers` brings pages already on disk
   up to date in place.
+- `python -m engine.about [--out-dir frontend/public]` — the "How this
+  works" page at `<pages_base_url>/about/`: the boards covered, how a summary
+  is made, what the software checks, what a person checks, the naming rules,
+  the corrections log (date, meeting and kind; never a fix's text, which for
+  a privacy entry is the name withheld) and last month's coverage by board.
+  `engine.pages` writes it on every run and lists it in the sitemap; the
+  tracker's coverage note and new archive pages link to it. It claims no
+  review before publication unless the newsroom states its practice in
+  `instance.review_note`. No API calls.
 - `python -m engine.archive [--out data/archive.json] [--pages-dir
   frontend/public/meetings]` — the archive index: one short row per summarized
   meeting, newest first (`{id, source, title, date, committee, agendaOnly,
@@ -335,6 +344,7 @@ engine/
 ├── speakers.py          public-comment speaker counts (field, else prose)
 ├── report.py            funder report for a period (no API calls)
 ├── archive.py           data/archive.json: every summarized meeting in brief
+├── about.py             the "How this works" page, from config and records
 ├── coverage.py          monthly coverage check: agenda before, summary after
 ├── baseline.py          a closed period's report and coverage, frozen once
 ├── alerts.py            data/alerts.json: what is new enough to tell a subscriber
@@ -441,6 +451,10 @@ Other optional fields, all validated at load:
 - `instance.corrections_email` (an email address): where readers send
   correction requests. Without it, static pages and the frontend show no
   "Request a correction" link.
+- `instance.review_note` (a sentence): what a person at the newsroom reads,
+  and when, in its own words. Shown under "What a person checks" on the "How
+  this works" page; without it the page describes only the corrections
+  practice.
 - `instance.credit_line` (`{text, url?}`): a funder's or sponsor's credit, shown
   under the tracker's coverage note, linked when `url` is given. Without it
   nothing is shown. The wording is the funder's to approve, so there is no

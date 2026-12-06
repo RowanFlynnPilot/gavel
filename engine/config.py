@@ -354,6 +354,15 @@ class InstanceConfig:
             if not isinstance(url, str) or (url and not re.fullmatch(r"https?://\S+", url)):
                 raise ConfigError(f"instance.credit_line.url must be an http(s) address, got {url!r}")
 
+        # What a person at the newsroom reads, and when, in the newsroom's own
+        # words ("The publisher reads every summary within a day of its
+        # posting."). Shown on the "How this works" page. Optional: only the
+        # newsroom knows its practice, so the page says nothing about review
+        # before publication unless this is set.
+        self.review_note: str = inst.get("review_note", "")
+        if "review_note" in inst and (not isinstance(self.review_note, str) or not self.review_note.strip()):
+            raise ConfigError("instance.review_note must be a non-empty string when given")
+
         self.theme: dict = _require(raw, "theme", "top level")
         self.committee_styles: dict = raw.get("committee_styles", {})
         # Optional feature blocks. seo.pages_base_url enables static meeting

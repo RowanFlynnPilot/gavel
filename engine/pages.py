@@ -34,7 +34,7 @@ from urllib.parse import quote
 
 from .config import (ARCHIVE_UPDATES_JSON, MEETINGS_JSON, InstanceConfig, load_instance,
                      setup_logging)
-from . import archive
+from . import about, archive
 from .state import load_state
 
 E = html.escape
@@ -204,7 +204,7 @@ def render_page(cfg: InstanceConfig, m: dict, base_url: str, noindex: bool) -> s
     {f'<a class="cta alt" href="{E(m.get("url", ""))}">{"Watch / source" if m.get("duration") else "Meeting page"}</a>' if m.get('url') else ''}
     {f'<a class="cta alt" href="{E(m.get("docUrl", ""))}">Agenda &amp; documents</a>' if m.get('docUrl') else ''}
   </p>
-  <div class="prov">{provenance} These AI-assisted summaries review the public record and are not a substitute for official minutes.</div>
+  <div class="prov">{provenance} These AI-assisted summaries review the public record and are not a substitute for official minutes. <a href="{base_url}/about/">How this works</a>.</div>
   {votes_html}
   <h2>Discussion</h2>
   {disc or '<p><em>No detailed discussion summary available.</em></p>'}
@@ -306,7 +306,9 @@ def main() -> None:
         print(f"[pages] updated the footer of {refreshed} archive page(s)")
 
     all_pages = sorted(p.parent.name for p in pages_dir.glob("*/index.html"))
-    urls = [f"{base_url}/"] + [f"{base_url}/meetings/{pid}/" for pid in all_pages]
+    # How the summaries are made, what is checked and what has been corrected.
+    about.write(cfg, out_root, base_url, noindex)
+    urls = [f"{base_url}/", f"{base_url}/about/"] + [f"{base_url}/meetings/{pid}/" for pid in all_pages]
     sm = ['<?xml version="1.0" encoding="UTF-8"?>',
           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for u in urls:
