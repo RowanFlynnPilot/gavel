@@ -60,7 +60,10 @@ WPR is Instance Zero and the permanent reference deployment.
   Each footer carries the tracker permalink (`#m/<id>`, the hash the frontend
   reads) and, when `instance.corrections_email` is set, a "Request a
   correction" mailto; `refresh_archive_footers` brings pages already on disk
-  up to date in place.
+  up to date in place. A board's accent and the masthead colour are deepened
+  to 4.5:1 where they are text or sit under white text (`engine.contrast`,
+  the frontend's rule); `refresh_archive_colours` does the same to the
+  stylesheet of pages already on disk.
 - `python -m engine.about [--out-dir frontend/public]` — the "How this
   works" page at `<pages_base_url>/about/`: the boards covered, how a summary
   is made, what the software checks, what a person checks, the naming rules,
@@ -353,6 +356,7 @@ engine/
 ├── report.py            funder report for a period (no API calls)
 ├── archive.py           data/archive.json: every summarized meeting in brief
 ├── about.py             the "How this works" page, from config and records
+├── contrast.py          WCAG contrast; a brand colour deepened until it reads
 ├── coverage.py          monthly coverage check: agenda before, summary after
 ├── baseline.py          a closed period's report and coverage, frozen once
 ├── alerts.py            data/alerts.json: what is new enough to tell a subscriber
@@ -457,7 +461,8 @@ index.html's head at build time by the `gavel-instance-head` plugin in
 Colours are a starting point, not the last word: the frontend deepens
 `theme.primary`, each jurisdiction's `accent` and a committee bar's `bg` in
 small steps until they have 4.5:1 contrast (WCAG AA) as text on
-`theme.background` or under white labels (`_readable` in App.jsx); a colour
+`theme.background` or under white labels (`_readable` in App.jsx; static
+pages use the same arithmetic from `engine.contrast`); a colour
 that already passes is untouched. No text is set under 11px, the page has
 real headings (h1 the tracker's name, h2 the panel and the open meeting, h3
 its sections), and every summary opens with a line saying it is AI-assisted

@@ -14,7 +14,8 @@ deployments so they never compete with the production site for ranking).
 Pages are written for currently-displayed meetings and never deleted —
 the pages directory becomes the instance's permanent archive; the sitemap
 covers everything on disk. Archive pages are never re-rendered, so their
-footers are brought up to date in place (refresh_archive_footers).
+footers and colours are brought up to date in place (refresh_archive_footers,
+refresh_archive_colours).
 
 Each footer links back to the meeting in the tracker (#m/<id>, the hash the
 frontend reads) and, when instance.corrections_email is set, carries a
@@ -35,6 +36,7 @@ from urllib.parse import quote
 from .config import (ARCHIVE_UPDATES_JSON, MEETINGS_JSON, InstanceConfig, load_instance,
                      setup_logging)
 from . import about, archive
+from .contrast import WHITE, readable, readable_both_ways
 from .state import load_state
 
 E = html.escape
@@ -80,12 +82,47 @@ def refresh_archive_footers(cfg: InstanceConfig, pages_dir: Path, base_url: str)
     return n
 
 
+# In a page's stylesheet the board's accent is the only six-digit colour on
+# these rules (text, borders, the button under a white label), and the
+# masthead colour the only one on the header rule.
+_STYLE = re.compile(r"<style>.*?</style>", re.S)
+_ACCENT_RULE = re.compile(r"\.(?:kicker|tag|cta|cta\.alt) \{[^}]*\}")
+_MASTHEAD_RULE = re.compile(r"header\.site \{[^}]*\}")
+_HEX6 = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def refresh_archive_colours(cfg: InstanceConfig, pages_dir: Path) -> int:
+    """Deepen the accent and masthead colours of pages already on disk to the
+    contrast render_page now gives them (engine.contrast). Returns the number
+    of pages changed; a page whose colours already pass is left alone."""
+    background = cfg.theme.get("background", "#ffffff")
+
+    def restyle(style: re.Match) -> str:
+        css = _ACCENT_RULE.sub(lambda rule: _HEX6.sub(
+            lambda c: readable_both_ways(c.group(0), background), rule.group(0)), style.group(0))
+        return _MASTHEAD_RULE.sub(lambda rule: _HEX6.sub(
+            lambda c: readable(c.group(0), WHITE), rule.group(0)), css)
+
+    n = 0
+    for page in pages_dir.glob("*/index.html"):
+        text = page.read_text(encoding="utf-8")
+        new = _STYLE.sub(restyle, text, count=1)
+        if new != text:
+            page.write_text(new, encoding="utf-8")
+            n += 1
+    return n
+
+
 def render_page(cfg: InstanceConfig, m: dict, base_url: str, noindex: bool) -> str:
     jur = cfg.by_key.get(m["source"])
     label = jur.name if jur else m["source"]
-    accent = jur.accent if jur else cfg.theme.get("primary_dark", "#3e847a")
-    primary_dark = cfg.theme.get("primary_dark", "#3e847a")
     background = cfg.theme.get("background", "#ffffff")
+    # Brand colours, deepened where needed to 4.5:1: the accent is 11px text
+    # on the page and sits under a white button label; the masthead carries
+    # white text.
+    accent = readable_both_ways(
+        jur.accent if jur else cfg.theme.get("primary_dark", "#3e847a"), background)
+    primary_dark = readable(cfg.theme.get("primary_dark", "#3e847a"), WHITE)
     ink = cfg.theme.get("ink", "#1a1a1a")
     divider = cfg.theme.get("divider", "#dddddd")
     tracker = cfg.tracker_page_url or cfg.newsroom_url
@@ -304,6 +341,9 @@ def main() -> None:
     refreshed = refresh_archive_footers(cfg, pages_dir, base_url)
     if refreshed:
         print(f"[pages] updated the footer of {refreshed} archive page(s)")
+    recoloured = refresh_archive_colours(cfg, pages_dir)
+    if recoloured:
+        print(f"[pages] deepened the colours of {recoloured} archive page(s) to readable contrast")
 
     all_pages = sorted(p.parent.name for p in pages_dir.glob("*/index.html"))
     # How the summaries are made, what is checked and what has been corrected.
