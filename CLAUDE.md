@@ -159,6 +159,16 @@ WPR is Instance Zero and the permanent reference deployment.
   writes a subscriber's address: the repo and its logs are public, and who
   receives what is the email service's business. CI updates it every run. No
   API calls.
+- `python -m engine.alert_mail --since ISO-TIME --out-dir DIR [--follow board:KEY|issue:KEY ...]
+  [--today YYYY-MM-DD]` — the alert email for what entered the feed since a
+  time, written to `alert.html` / `alert.txt` for a person to look at; with
+  `--follow`, the copy a subscriber with those choices would get. It sends
+  nothing. `compose()` is what a sender for an email service will call: the
+  message is items that each stand alone (no section headings, no counts,
+  one subject for everyone), and `wrap(entry, markup, fmt)` is where that
+  service's show/hide marks go around each item, keyed by `follows(entry)`
+  ("board:wausau", "issue:public_safety"), which is also the send's
+  audience. Agendas of meetings already held are left out. No API calls.
 - `python -m engine.audit_votes [--json] [--root DIR]` — check every transcript
   summary's `votes` against the results the chair announced with a tally
   (`engine.vote_announcements`, found by code): lists announced results a
@@ -360,6 +370,7 @@ engine/
 ├── coverage.py          monthly coverage check: agenda before, summary after
 ├── baseline.py          a closed period's report and coverage, frozen once
 ├── alerts.py            data/alerts.json: what is new enough to tell a subscriber
+├── alert_mail.py        the alert email in pieces, for an email service to send
 ├── portal_votes.py      each member's vote from the portal, for recorded meetings
 ├── tipsheet.py          weekly reporter tip sheet (no API calls)
 ├── decisions.py         decisions a summary states with no vote listed for them
