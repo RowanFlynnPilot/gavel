@@ -1652,6 +1652,14 @@ function _daysBefore(dateStr, todayStr) {
   return Number.isFinite(ms) ? Math.max(0, Math.round(ms / 86400000)) : 0;
 }
 
+// Minutes past midnight for "9:00 AM" / "1:30 PM", so a day's meetings sort by
+// the clock (as text, "9:00 AM" lands after "3:00 PM"). No time sorts first.
+function _clock(time) {
+  const m = /^(\d{1,2}):(\d{2})\s*([AP])M$/i.exec((time || "").trim());
+  if (!m) return -1;
+  return (Number(m[1]) % 12 + (m[3].toUpperCase() === "P" ? 12 : 0)) * 60 + Number(m[2]);
+}
+
 // "November 17" in the instance timezone, or "" for a missing/unparseable stamp.
 function _previewDraftedOn(iso) {
   const d = new Date(iso);
@@ -1950,7 +1958,7 @@ function _chances(sourceKey, today) {
   }
   return out.sort((a, b) =>
     (b.hearings.length > 0) - (a.hearings.length > 0)
-    || a.ev.date.localeCompare(b.ev.date) || (a.ev.time || "").localeCompare(b.ev.time || ""));
+    || a.ev.date.localeCompare(b.ev.date) || _clock(a.ev.time) - _clock(b.ev.time));
 }
 
 function ChancesToSpeak({ sourceKey, today, dateLabel }) {
@@ -2043,7 +2051,7 @@ function UpcomingMeetings({ isMobile }) {
     .filter(j => sourceMatches(upFilter, j.key))
     .flatMap(j => UPCOMING[j.key] || [])
     .filter(e => e.date >= today)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+    .sort((a, b) => a.date.localeCompare(b.date) || _clock(a.time) - _clock(b.time));
 
   const grouped = allUpcoming.reduce((acc, ev) => {
     const key = ev.date;

@@ -3,7 +3,8 @@
 Each jurisdiction's upcoming list is the union of:
   - its agendas adapter's posted future meetings (civicclerk / legistar / primegov API, boardbook /
     agendacenter / municode scrape), which handle their own fallback_rules
-  - the rule_schedule projection, for rule_schedule jurisdictions
+  - for rule_schedule jurisdictions, the board's published `dates` and the
+    projection of its `rules`
   - an optional YouTube description scan (video.scan_descriptions_for_upcoming)
 
 Adapters fetch through engine.net (3 attempts). When an upstream still doesn't
@@ -53,14 +54,24 @@ def fetch_for_jurisdiction(cfg: InstanceConfig, key: str) -> list[dict] | None:
             from .adapters import youtube
             for e in youtube.scan_descriptions_for_upcoming(jur.video, key, days_ahead):
                 results[(e["date"], e["name"])] = e
+        # The board's published dates carry its own times and wording, so a
+        # description's mention of the same meeting gives way to them.
+        published = rule_schedule.listed(a.get("dates", []), key, days_ahead, jur.calendar_url)
+        for e in published:
+            want = rule_schedule.name_tokens(e["name"])
+            for k in [k for k, s in results.items()
+                      if s["date"] == e["date"] and want <= rule_schedule.name_tokens(s["name"])]:
+                del results[k]
+            results[(e["date"], e["name"])] = e
         rule_added = 0
         for e in rule_schedule.project(a["rules"], key, days_ahead):
             k = (e["date"], e["name"])
             if k not in results:
                 results[k] = e
                 rule_added += 1
-        print(f"  [ok]  {key} rule-based: {rule_added} meetings projected")
-        entries = sorted(results.values(), key=lambda x: (x["date"], x["time"]))
+        print(f"  [ok]  {key} schedule: {len(published)} published, {rule_added} projected by rule")
+        entries = sorted(results.values(),
+                         key=lambda x: (x["date"], rule_schedule.clock(x["time"]), x["name"]))
     else:
         adapter = for_jurisdiction(jur)
         try:

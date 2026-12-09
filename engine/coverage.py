@@ -17,8 +17,8 @@ files the pipeline already keeps, with no network and no Claude calls:
 
   - Was it on the tracker? Every meeting the tracker made a card for is in
     the state file. A board whose regular schedule is in instance.json
-    (`rules` / `fallback_rules`) is also checked against that schedule, so a
-    regular meeting with no card shows up.
+    (`rules` / `fallback_rules`, or the published days in `dates`) is also
+    checked against that schedule, so a regular meeting with no card shows up.
   - Was its agenda there before it was held? Yes when the tracker read the
     posted agenda before the meeting (data/agendas_seen.json, kept by
     engine.previews) or made the meeting's card from its agenda on or before
@@ -45,7 +45,7 @@ from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
-from .adapters.rule_schedule import months_between, name_tokens, nth_weekday
+from .adapters.rule_schedule import listed_days, months_between, name_tokens, nth_weekday
 from .config import InstanceConfig, Jurisdiction, load_instance, utf8_console
 from .overdue import _CLOSED, _upgrade_path
 from .previews import _AGENDA_TEXT, load_seen
@@ -53,16 +53,32 @@ from .publish import _is_synthetic
 from .report import load_records
 
 HAPPENED = ("recording", "minutes", "votes")
+# A hand-entered schedule this close to its last day is named in the notes.
+SCHEDULE_ENDS_SOON_DAYS = 60
 
 
 def _rules(jur: Jurisdiction) -> list[dict]:
     return list(jur.agendas.get("rules") or []) + list(jur.agendas.get("fallback_rules") or [])
 
 
+def _published(jur: Jurisdiction) -> list[dict]:
+    return list(jur.agendas.get("dates") or [])
+
+
+def schedule_ends(jur: Jurisdiction) -> date | None:
+    """The last day of a board's published schedule, when that list is the
+    only schedule it has: after it the board's upcoming list goes empty."""
+    if _rules(jur) or not _published(jur):
+        return None
+    return max(date.fromisoformat(day) for entry in _published(jur) for day in entry["days"])
+
+
 def scheduled(jur: Jurisdiction, start: date, end: date) -> list[dict]:
-    """The board's regular meetings in [start, end] by its rules:
-    [{day, name}], one per rule and month, oldest first."""
+    """The board's regular meetings in [start, end]: the days its published
+    schedule lists and the days its rules give. [{day, name}], oldest first."""
     out = {}
+    for d, entry in listed_days(_published(jur), start, end):
+        out[(d, entry["name"])] = {"day": d, "name": entry["name"]}
     for yr, mo in months_between(start, end):
         for rule in _rules(jur):
             d = nth_weekday(yr, mo, rule["weekday"], rule["nth"])
@@ -119,6 +135,7 @@ def _board(jur: Jurisdiction, cards: list[dict], seen: list[dict], since: date |
             "after": _after(jur, c, today),
         })
     regular = scheduled(jur, start, end)
+    ends = schedule_ends(jur)
     look = []
     for r in regular:
         hit = next((row for row in rows if row["date"] == r["day"].isoformat()
@@ -154,7 +171,8 @@ def _board(jur: Jurisdiction, cards: list[dict], seen: list[dict], since: date |
     reg = [r for r in rows if r["regular"]]
     return {
         "key": jur.key, "name": jur.name, "lag_days": jur.expected_lag_days,
-        "has_schedule": bool(_rules(jur)),
+        "has_schedule": bool(_rules(jur) or _published(jur)),
+        "schedule_ends": ends.isoformat() if ends else None,
         "agenda_source": jur.agendas_adapter in _AGENDA_TEXT,
         "regular": {"scheduled": len(reg),
                     "on_tracker": sum(1 for r in reg if r["on_tracker"]),
@@ -254,6 +272,12 @@ def render_markdown(d: dict) -> str:
         notes.append(f"- **No regular schedule on file** for {', '.join(no_sched)}. Every meeting "
                      f"the board posted is counted, but the tracker has no calendar to check "
                      f"them against, so a meeting it never saw would not show up here.")
+    for b in d["boards"]:
+        ends = b.get("schedule_ends")
+        if ends and (date.fromisoformat(ends) - date.fromisoformat(d["generated"])).days <= SCHEDULE_ENDS_SOON_DAYS:
+            notes.append(f"- **The schedule on file for {b['name']} ends on {_long(ends)}.** It was "
+                         f"entered by hand from the board's calendar. Enter the next dates (`dates` "
+                         f"in instance.json) or its upcoming list goes empty after that day.")
     no_src = [b["name"] for b in d["boards"] if not b["agenda_source"]]
     if no_src:
         notes.append(f"- **No agenda source** for {', '.join(no_src)}: the tracker has no way to "

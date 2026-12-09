@@ -124,7 +124,7 @@ WPR is Instance Zero and the permanent reference deployment.
 - `python -m engine.coverage [--month YYYY-MM | --from D --to D] [--out FILE]
   [--json] [--include-hidden]` — the monthly coverage check (default: last
   calendar month). Per board and per meeting: was it on the tracker (and, for a
-  board with `rules` / `fallback_rules`, was each regular meeting), was its
+  board with `rules` / `fallback_rules` / `dates`, was each regular meeting), was its
   agenda read before it was held, and is there a summary of what happened or
   is it waiting / overdue against `expected_lag_days`. "Agenda before" comes
   from `data/agendas_seen.json` (written by `engine.previews` the first time it
@@ -374,7 +374,8 @@ engine/
     ├── agendacenter.py  CivicPlus AgendaCenter scrape (Weston-style)
     ├── municode.py      Municode Meetings hub (Kronenwetter-style)
     └── rule_schedule.py nth-weekday recurring meeting projection;
-                         covered_by_posted (rule/posted dedupe)
+                         covered_by_posted (rule/posted dedupe); a board's
+                         published schedule (`dates`)
 ```
 
 ## Contracts
@@ -394,6 +395,18 @@ per jurisdiction:
   dropped when a posted meeting on the same date covers it under different
   wording (the rule's name words, minus filler like "school board meeting",
   all appear in the posted name).
+  A `rule_schedule` board may also carry `dates`, its published schedule:
+  `[{name, time, days: ["YYYY-MM-DD", ...], url?}]`, entered by hand from the
+  board's own calendar and validated at load. It is for a board whose
+  meetings fit no nth-weekday rule and whose site the tracker cannot read.
+  Marathon County is one: its committees meet in the week of the month's
+  first Thursday, which can start in the month before, and its site refuses
+  every automated request (so `rules` is `[]` there). Listed days become the
+  upcoming list with the board's own times, and the regular meetings the
+  coverage check looks for. Nothing is projected past the last day listed:
+  the coverage report says so 60 days before a hand-entered schedule runs
+  out. **Re-enter it from the board's calendar each year, and when the board
+  moves a meeting.**
   A civicclerk, legistar or primegov jurisdiction with `video: null` is
   **portal-first**: its meetings are created from the portal's own listing
   (`list_recent`, ids `cc_`/`lg_`/`pg_<portal id>`), summarized from the agenda

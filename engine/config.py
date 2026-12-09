@@ -17,7 +17,7 @@ import logging
 import os
 import re
 import sys
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from .errors import ConfigError, UnknownAdapterError
@@ -160,6 +160,40 @@ def _validate_rules(rules, ctx: str) -> None:
                     f"{' (0=Monday)' if field == 'weekday' else ''}, got {v!r}")
 
 
+def _validate_dates(dates, ctx: str) -> None:
+    """A published schedule: [{name, time, days: ["YYYY-MM-DD", ...], url?}],
+    no meeting listed twice."""
+    if not isinstance(dates, list):
+        raise ConfigError(f"{ctx}: must be a list")
+    seen = set()
+    for i, entry in enumerate(dates):
+        ectx = f"{ctx}[{i}]"
+        if not isinstance(entry, dict):
+            raise ConfigError(f"{ectx}: must be an object")
+        for field in ("name", "time"):
+            if not isinstance(_require(entry, field, ectx), str) or not entry[field].strip():
+                raise ConfigError(f"{ectx}: '{field}' must be a non-empty string")
+        try:
+            datetime.strptime(entry["time"], "%I:%M %p")
+        except ValueError:
+            raise ConfigError(f"{ectx}: 'time' must read like \"3:00 PM\", "
+                              f"got {entry['time']!r}") from None
+        if "url" in entry and not isinstance(entry["url"], str):
+            raise ConfigError(f"{ectx}: 'url' must be a string")
+        days = _require(entry, "days", ectx)
+        if not isinstance(days, list) or not days:
+            raise ConfigError(f"{ectx}: 'days' must be a non-empty list of YYYY-MM-DD dates")
+        for day in days:
+            try:
+                if not isinstance(day, str) or date.fromisoformat(day).isoformat() != day:
+                    raise ValueError
+            except ValueError:
+                raise ConfigError(f"{ectx}: {day!r} is not a YYYY-MM-DD date") from None
+            if (entry["name"], day) in seen:
+                raise ConfigError(f"{ectx}: {entry['name']} is listed twice on {day}")
+            seen.add((entry["name"], day))
+
+
 def derive_monogram(label: str) -> str:
     """Initials for a jurisdiction with no avatar image: "Village of Rib
     Mountain" -> "RM", "Mosinee" -> "M". The frontend derives the same."""
@@ -178,6 +212,9 @@ class Jurisdiction:
         self.accent: str = _require(raw, "accent", ctx)
         self.doc_host: str = raw.get("doc_host", "")
         self.avatar: str = raw.get("avatar", "")
+        # The board's own calendar page: the frontend's FULL CALENDARS link, and
+        # where an upcoming meeting from a published schedule points.
+        self.calendar_url: str = raw.get("calendar_url", "")
         # true = tracked but kept off the public site (engine.visibility):
         # how a new board is reviewed before it is published.
         self.hidden = raw.get("hidden", False)
@@ -265,6 +302,12 @@ class Jurisdiction:
         elif adapter == "rule_schedule":
             _validate_rules(_require(self.agendas, "rules", f"{ctx}.agendas"),
                             f"{ctx}.agendas.rules")
+        # The board's published schedule, entered by hand from its calendar.
+        if "dates" in self.agendas:
+            if adapter != "rule_schedule":
+                raise ConfigError(f"{ctx}.agendas.dates is only read on a rule_schedule "
+                                  f"board, not '{adapter}'")
+            _validate_dates(self.agendas["dates"], f"{ctx}.agendas.dates")
         # "residential": the site refuses cloud servers, so the operator's
         # machine fetches its documents (engine.fetch_portals) and CI reads
         # them from portal_cache/. Only for portal-first boards without a
