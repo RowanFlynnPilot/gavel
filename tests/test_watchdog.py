@@ -123,6 +123,54 @@ class ListingRegistryTest(unittest.TestCase):
         self.assertEqual(durations, {"aaaaaaaaaaa": 4800})
 
 
+class LiveTabTest(unittest.TestCase):
+    """A channel with `live_url`: its finished streams are listed too, marked."""
+    UPLOADS = [{"id": "editedaaaaa", "title": "School Board Regular Meeting - 11/9/26", "duration": 1820}]
+    STREAMS = [
+        {"id": "liveaaaaaaa", "title": "School Board Regular Meeting - 11/9/26 Live Version",
+         "duration": 1837, "live_status": "was_live"},
+        {"id": "livebbbbbbb", "title": "School Board Meeting - 11/23/26 Live Version",
+         "duration": 4305, "live_status": "was_live"},
+        {"id": "soonccccccc", "title": "School Board Regular Meeting - 12/14/26 Live Version",
+         "live_status": "is_upcoming"},
+        {"id": "editedaaaaa", "title": "School Board Regular Meeting - 11/9/26", "live_status": "was_live"},
+    ]
+
+    def _list(self, cfg, streams_rc=0):
+        def run(cmd, **_kw):
+            streams = cmd[-1].endswith("/streams")
+            rows = self.STREAMS if streams else self.UPLOADS
+            return mock.Mock(returncode=streams_rc if streams else 0,
+                             stdout="".join(json.dumps(r) + chr(10) for r in rows), stderr="")
+        with mock.patch("engine.adapters.youtube.subprocess.run", side_effect=run) as ran, \
+                mock.patch.object(youtube, "_YTDLP_BASE", ["yt-dlp"]), \
+                mock.patch.object(youtube, "LISTED_IDS", {}) as ids, \
+                mock.patch.object(youtube, "LISTED_DURATIONS", {}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            videos = youtube.list_videos(cfg, "schools", "Schools")
+            return videos, dict(ids), [c.args[0][-1] for c in ran.call_args_list]
+
+    BOTH = {"channel_url": "https://youtube.example/@schools/videos",
+            "live_url": "https://youtube.example/@schools/streams"}
+
+    def test_finished_streams_join_the_uploads_marked_live(self):
+        videos, ids, listed = self._list(self.BOTH)
+        self.assertEqual(listed, [self.BOTH["channel_url"], self.BOTH["live_url"]])
+        self.assertEqual([(v["id"], v.get("live", False)) for v in videos],
+                         [("editedaaaaa", False), ("liveaaaaaaa", True), ("livebbbbbbb", True)],
+                         "not the stream still to come, and an upload is never also a live version")
+        self.assertEqual(ids, {"schools": {"editedaaaaa", "liveaaaaaaa", "livebbbbbbb"}})
+
+    def test_one_tab_without_live_url(self):
+        videos, _ids, listed = self._list({"channel_url": self.BOTH["channel_url"]})
+        self.assertEqual(listed, [self.BOTH["channel_url"]])
+        self.assertEqual([v["id"] for v in videos], ["editedaaaaa"])
+
+    def test_a_partial_streams_listing_dismisses_nothing(self):
+        _videos, ids, _listed = self._list(self.BOTH, streams_rc=1)
+        self.assertEqual(ids, {})
+
+
 class DurationBackfillTest(unittest.TestCase):
     def test_fills_only_missing_running_times(self):
         state = {"processed": {"has": {"duration": 3600}, "missing": {"duration": None},

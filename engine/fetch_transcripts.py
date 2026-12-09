@@ -11,7 +11,9 @@ transcripts/ so the next CI run re-summarizes from the real transcript
 
 Sources per meeting kind:
   - YouTube-first entries: captions from the video's own ID
-  - BoardBook (bb_) entries: recording matched on the district channel
+  - BoardBook (bb_) entries: recording matched on the district channel; a
+    meeting held in one recording with another gets its own part of the
+    transcript, cut where the chair calls it to order by name
   - Municode entries with a jurisdiction audio_url (e.g. Kronenwetter's
     SoundCloud): audio download → local Whisper transcription
   - Channel videos CI never created an entry for (gap sweep): captions plus
@@ -272,7 +274,10 @@ def find_agenda_only_meetings() -> list[dict]:
 def find_boardbook_video_matches(cfg: InstanceConfig) -> list[dict]:
     """Match agenda-only bb_ entries to recordings on each district's channel.
     CI can LIST the channels but caption downloads are cloud-IP-blocked, so
-    the actual fetch happens here. Returns [{'id', 'fetch_id', 'title'}]."""
+    the actual fetch happens here. Returns [{'id', 'fetch_id', 'title'}]; a
+    meeting that was one part of a sitting posted as a single recording
+    (boardbook.sitting_recording) also carries 'cut', its title, and 'meta'
+    with the recording's address: it gets only its part of the transcript."""
     meetings = _load_meetings()
     state = {}
     if STATE_FILE.exists():
@@ -304,11 +309,20 @@ def find_boardbook_video_matches(cfg: InstanceConfig) -> list[dict]:
                     info = {"title": f"{m.get('title', '')} - {d.strftime('%Y-%m-%d')}"}
                 except ValueError:
                     continue
-            v = bb_adapter.match_recording(
-                info, videos, bb_adapter.others_that_day(state, m["id"], {**info, "source": jur.key}))
+            others = bb_adapter.others_that_day(state, m["id"], {**info, "source": jur.key})
+            v = bb_adapter.match_recording(info, videos, others)
             if v:
                 out.append({"id": m["id"], "fetch_id": v["id"],
                             "title": m.get("title") or m["id"]})
+                continue
+            v = bb_adapter.sitting_recording(info, videos, others)
+            if v:
+                out.append({"id": m["id"], "fetch_id": v["id"], "title": m.get("title") or m["id"],
+                            "cut": info["title"],
+                            "meta": {"title": info["title"], "source": jur.key,
+                                     "meeting_date": info.get("meeting_date")
+                                     or youtube.parse_date_from_title(info["title"]),
+                                     "video_url": v["url"], "part_of": v["id"]}})
     return out
 
 
@@ -579,7 +593,8 @@ def _run(args: argparse.Namespace, cfg: InstanceConfig, failures: list[str]) -> 
     if args.all:
         jobs = [{"save": m["id"], "fetch": m["id"], "title": m["title"]}
                 for m in find_agenda_only_meetings()]
-        jobs += [{"save": m["id"], "fetch": m["fetch_id"], "title": m["title"]}
+        jobs += [{"save": m["id"], "fetch": m["fetch_id"], "title": m["title"],
+                  **{k: m[k] for k in ("cut", "meta") if k in m}}
                  for m in find_boardbook_video_matches(cfg)]
         jobs += [{"save": m["id"], "fetch": m["from"], "title": m["title"], "text": m["text"],
                   "meta": m["meta"]}
@@ -603,6 +618,8 @@ def _run(args: argparse.Namespace, cfg: InstanceConfig, failures: list[str]) -> 
                 via = f" (held in the recording of {j['fetch']})"
             elif j.get("method") == "whisper":
                 via = " (audio -> Whisper)"
+            elif j.get("cut"):
+                via = f" (its part of video {j['fetch']})"
             elif j["fetch"] != j["save"]:
                 via = f" (video {j['fetch']})"
             else:
@@ -619,8 +636,11 @@ def _run(args: argparse.Namespace, cfg: InstanceConfig, failures: list[str]) -> 
             print(f"\n[skip] {j['save']} — video is private/removed ({UNAVAILABLE_FILE})")
             continue
         # Before the exists check: transcripts fetched before sidecars existed
-        # still need one.
-        _write_meta_sidecar(j)
+        # still need one. A meeting cut from a sitting gets its sidecar with
+        # its part: the sidecar says where the meeting was recorded, and that
+        # isn't known until the chair is heard calling it to order.
+        if not j.get("cut"):
+            _write_meta_sidecar(j)
         if tpath.exists():
             print(f"\n[skip] {j['save']} — transcript already exists ({tpath})")
         else:
@@ -636,6 +656,7 @@ def _run(args: argparse.Namespace, cfg: InstanceConfig, failures: list[str]) -> 
         return
 
     fetched, failed = [], []
+    sittings: dict[str, str | None] = {}   # one caption fetch per shared recording
     for j in to_fetch:
         print(f"\n{'='*50}")
         print(f"Fetching: {j['save']}")
@@ -649,12 +670,22 @@ def _run(args: argparse.Namespace, cfg: InstanceConfig, failures: list[str]) -> 
         else:
             print(f"  https://www.youtube.com/watch?v={j['fetch']}")
             try:
-                text = fetch_transcript(j["fetch"])
+                if j["fetch"] not in sittings:
+                    sittings[j["fetch"]] = fetch_transcript(j["fetch"])
+                text = sittings[j["fetch"]]
             except VideoGone as e:
                 print(f"  [gone] {e} — recorded in {UNAVAILABLE_FILE}")
                 _mark_unavailable(j["fetch"], str(e), j.get("title", ""))
                 failed.append(j["save"])
                 continue
+            if text and j.get("cut"):
+                text = bb_adapter.part_held_in(j["cut"], text)
+                if not text:
+                    print("  [FAIL] The recording holds more than this meeting and the chair "
+                          "does not call this one to order by name: left agenda-only")
+                    failed.append(j["save"])
+                    continue
+                _write_meta_sidecar(j)
         if text:
             tpath = TRANSCRIPTS_DIR / f"{j['save']}.txt"
             tpath.write_text(text, encoding="utf-8")

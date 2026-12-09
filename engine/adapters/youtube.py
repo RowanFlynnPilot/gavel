@@ -2,7 +2,8 @@
 
 Given a jurisdiction's video config block, returns normalized video records:
     {id, title, url, source, doc_url, upload_date (YYYYMMDD),
-     meeting_date (YYYYMMDD from title), duration (secs), description}
+     meeting_date (YYYYMMDD from title), duration (secs), description,
+     live? (True for a finished stream from the optional `live_url` tab)}
 
 Transcript acquisition itself lives in engine.transcripts (it's shared by
 the ingest tool and the upgrade passes, not adapter-specific).
@@ -76,21 +77,14 @@ def parse_date_from_title(title: str) -> str:
     return ""
 
 
-def list_videos(video_cfg: dict, jurisdiction_key: str, label: str,
-                dateafter: str = "") -> list[dict]:
-    """Fetch the channel's video list using flat-playlist.
-    Dates are parsed from titles since flat-playlist omits upload_date;
-    dateafter (YYYYMMDD) filters client-side by that parsed date."""
-    channel_url = video_cfg["channel_url"]
-    print(f"\U0001f4e1  Fetching {label} video list...")
+def _list_tab(url: str) -> tuple[bool, list[dict]]:
+    """One channel tab's flat-playlist entries, and whether yt-dlp finished."""
     cmd = [*ytdlp_base(), "--no-check-certificate", "--flat-playlist",
-           "--dump-json", channel_url]
+           "--dump-json", url]
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     if result.returncode != 0 and not result.stdout.strip():
         raise RuntimeError(f"yt-dlp failed:\n{result.stderr[-300:]}")
-
-    pattern = video_cfg.get("doc_pattern")
-    videos = []
+    entries = []
     for line in result.stdout.strip().splitlines():
         if not line.strip():
             continue
@@ -98,11 +92,39 @@ def list_videos(video_cfg: dict, jurisdiction_key: str, label: str,
             d = json.loads(line)
         except json.JSONDecodeError:
             continue
-        vid_id = d.get("id", "")
+        if d.get("id"):
+            entries.append(d)
+    return result.returncode == 0, entries
+
+
+def list_videos(video_cfg: dict, jurisdiction_key: str, label: str,
+                dateafter: str = "") -> list[dict]:
+    """Fetch the channel's video list using flat-playlist.
+    Dates are parsed from titles since flat-playlist omits upload_date;
+    dateafter (YYYYMMDD) filters client-side by that parsed date.
+
+    With `live_url` (the streams tab of a channel that posts each meeting live
+    and again as an edited upload), finished streams are listed too, marked
+    `live`. Choosing between the two copies is the matcher's business
+    (boardbook.match_recording)."""
+    print(f"\U0001f4e1  Fetching {label} video list...")
+    complete, entries = _list_tab(video_cfg["channel_url"])
+    live_ids = set()
+    if video_cfg.get("live_url"):
+        live_complete, streams = _list_tab(video_cfg["live_url"])
+        complete = complete and live_complete
+        seen = {d["id"] for d in entries}
+        # A stream that is scheduled or still running has no captions yet.
+        streams = [d for d in streams if d.get("live_status") == "was_live" and d["id"] not in seen]
+        live_ids = {d["id"] for d in streams}
+        entries += streams
+
+    pattern = video_cfg.get("doc_pattern")
+    videos = []
+    for d in entries:
+        vid_id = d["id"]
         title = d.get("title", "Untitled")
         desc = d.get("description") or ""
-        if not vid_id:
-            continue
         doc_m = re.search(pattern, desc) if pattern else None
         yt_upload = d.get("upload_date") or ""
         title_date = parse_date_from_title(title)
@@ -116,10 +138,11 @@ def list_videos(video_cfg: dict, jurisdiction_key: str, label: str,
             "meeting_date": title_date,
             "duration": d.get("duration"),
             "description": desc,
+            **({"live": True} if vid_id in live_ids else {}),
         })
 
     # A failed or empty listing proves nothing about which videos still exist.
-    if result.returncode == 0 and videos:
+    if complete and videos:
         LISTED_IDS[jurisdiction_key] = {v["id"] for v in videos}
     LISTED_DURATIONS.update({v["id"]: v["duration"] for v in videos if v.get("duration")})
 

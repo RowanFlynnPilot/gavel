@@ -40,7 +40,10 @@ WPR is Instance Zero and the permanent reference deployment.
   channel; a meeting held in the same recording as another that day (a
   special meeting after a committee of the whole) gets its own part of that
   transcript, cut where the chair calls it to order by name
-  (`boardbook.part_held_in`; no such call, or two, and it stays agenda-only);
+  (`boardbook.part_held_in`; no such call, or two, and it stays agenda-only).
+  The same cut is made when the evening was posted as one recording titled
+  for neither meeting (`boardbook.sitting_recording`): no meeting gets the
+  whole transcript, and the part's sidecar carries the recording's address;
   municode jurisdictions with an `audio_url` (e.g. Kronenwetter's
   SoundCloud) go through audio download + local Whisper (seeded with the
   jurisdiction's `officials` as a vocabulary hint).
@@ -415,6 +418,13 @@ WPR `instance.json` in this repo for the reference schema; notable blocks
 per jurisdiction:
 - `video` (nullable): `{adapter: "youtube", channel_url, doc_pattern?,
   upgrade_window_days?, scan_descriptions_for_upcoming?}`
+  `live_url` (BoardBook jurisdictions only, validated at load) is the
+  streams tab of a channel that posts each meeting live and again, later, as
+  an edited upload (Wausau School District). Its finished streams are listed
+  with the uploads, marked `live`; `boardbook.match_recording` counts a live
+  version only while the day has no edited upload, so a meeting is never
+  matched to two copies and one whose edited upload never comes still gets
+  its recording.
 - `agendas`: `{adapter: civicclerk|legistar|primegov|boardbook|agendacenter|municode|
   rule_schedule, ...adapter-specific fields, days_ahead?, fallback_rules?}`.
   `rules` / `fallback_rules` entries are `{name, weekday 0-6 (0=Monday), nth

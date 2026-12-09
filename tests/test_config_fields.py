@@ -73,6 +73,17 @@ class ValidationTest(unittest.TestCase):
         for bad in ("Riverton", ["Riverton", ""], ["Riverton", 3]):
             self._rejects(lambda r, bad=bad: r.update(place_names=bad), "place_names")
 
+    def test_live_url_is_a_boardbook_channels_streams_tab(self):
+        def video(r, key):
+            return next(j for j in r["jurisdictions"] if j["key"] == key)["video"]
+        cfg = _load(lambda r: video(r, "schools").update(live_url="https://youtube.example/@schools/streams"))
+        self.assertEqual(cfg.by_key["schools"].video["live_url"], "https://youtube.example/@schools/streams")
+        for bad in ("", "youtube.example/@schools/streams", 3):
+            self._rejects(lambda r, bad=bad: video(r, "schools").update(live_url=bad), "live_url")
+        # Anywhere else a live version and its edited upload would each become a meeting.
+        self._rejects(lambda r: video(r, "county").update(live_url="https://youtube.example/@county/streams"),
+                      "boardbook")
+
     def test_rules_are_checked_at_load(self):
         def rules(r):
             return r["jurisdictions"][1]["agendas"]["fallback_rules"]

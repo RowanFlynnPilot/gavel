@@ -167,6 +167,34 @@ def others_that_day(processed: dict, meeting_id: str, info: dict) -> list[str]:
     return out
 
 
+def _open(title: str) -> bool:
+    """A meeting that could be in a recording: not closed, not a quorum notice."""
+    return "closed" not in title.lower() and _mtype(title) != "public"
+
+
+def _that_day(info: dict, videos: list[dict]) -> list[dict]:
+    """The recordings of this meeting's date. Where a channel posts a live
+    version and then an edited upload (`live` on the listing's records, see
+    youtube.list_videos), the edited uploads alone once the day has any: a
+    live version counts only while no edited upload of that day exists."""
+    mdate = info.get("meeting_date") or parse_date_from_title(info.get("title", ""))
+    if not mdate:
+        return []
+    same_day = [v for v in videos
+                if (v.get("meeting_date") or parse_date_from_title(v.get("title", ""))) == mdate]
+    return [v for v in same_day if not v.get("live")] or same_day
+
+
+def _plain_recording(same_day: list[dict], others: list[str] | None) -> tuple[dict | None, list[str]]:
+    """The day's one plainly titled recording, and the board's other meetings
+    that day it could equally be: the regular meeting, or an open meeting of a
+    kind no recording that day is titled for."""
+    plain = [v for v in same_day if _mtype(v.get("title", "")) == "regular"]
+    kinds = {_mtype(v.get("title", "")) for v in same_day}
+    rivals = [t for t in others or [] if _open(t) and (_mtype(t) == "regular" or _mtype(t) not in kinds)]
+    return (plain[0] if len(plain) == 1 else None), rivals
+
+
 def match_recording(info: dict, videos: list[dict], others: list[str] | None = None) -> dict | None:
     """Match a BoardBook meeting record to a district YouTube video by
     meeting date + meeting type. Returns None unless exactly one video
@@ -174,14 +202,11 @@ def match_recording(info: dict, videos: list[dict], others: list[str] | None = N
 
     A specially named meeting (annual, special, workshop) with no recording
     under that name takes the day's one plainly titled recording, unless one
-    of `others`, the board's other meetings that day, is the regular meeting
-    that recording belongs to. A closed meeting is never recorded and claims
-    nothing."""
-    mdate = info.get("meeting_date") or parse_date_from_title(info.get("title", ""))
-    if not mdate:
-        return None
-    same_day = [v for v in videos
-                if (v.get("meeting_date") or parse_date_from_title(v.get("title", ""))) == mdate]
+    of `others`, the board's other meetings that day, could equally be what
+    that recording holds: the regular meeting, or another open meeting with no
+    recording titled for it (see sitting_recording). A closed meeting is never
+    recorded and claims nothing."""
+    same_day = _that_day(info, videos)
     if not same_day:
         return None
 
@@ -190,10 +215,30 @@ def match_recording(info: dict, videos: list[dict], others: list[str] | None = N
     if matches:
         return matches[0] if len(matches) == 1 else None
     if want in _OFTEN_UPLOADED_PLAIN:
-        plain = [v for v in same_day if _mtype(v.get("title", "")) == "regular"]
-        claimed = any(_mtype(t) == "regular" and "closed" not in t.lower() for t in others or [])
-        if len(plain) == 1 and not claimed:
-            return plain[0]
+        plain, rivals = _plain_recording(same_day, others)
+        if plain and not rivals:
+            return plain
+    return None
+
+
+def sitting_recording(info: dict, videos: list[dict], others: list[str] | None) -> dict | None:
+    """The recording of a sitting this meeting was one part of, or None.
+
+    A board that holds a committee of the whole and then a special meeting may
+    post the evening as one recording titled for neither ("School Board
+    Meeting - 11/23/26"). match_recording gives it to no one. It is the day's
+    one plainly titled recording, the board held no regular meeting that day,
+    and this meeting and at least one other open meeting have no recording
+    titled for them. The whole transcript is no single meeting's: each gets
+    only its own part of it (part_held_in)."""
+    title = info.get("title", "")
+    same_day = _that_day(info, videos)
+    kinds = {_mtype(v.get("title", "")) for v in same_day}
+    if not _open(title) or _mtype(title) in kinds:
+        return None
+    plain, rivals = _plain_recording(same_day, others)
+    if plain and rivals and not any(_mtype(t) == "regular" for t in rivals):
+        return plain
     return None
 
 

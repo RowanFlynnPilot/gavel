@@ -427,6 +427,7 @@
       "video": {
         "adapter": "youtube",
         "channel_url": "https://www.youtube.com/channel/UCw63l8UWL_hpDtUy9IBIVvw/videos",
+        "live_url": "https://www.youtube.com/channel/UCw63l8UWL_hpDtUy9IBIVvw/streams",
         "upgrade_window_days": 45
       },
       "agendas": {

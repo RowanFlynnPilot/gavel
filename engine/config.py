@@ -262,9 +262,17 @@ class Jurisdiction:
                     f"{ctx}: unknown video adapter '{adapter}' "
                     f"(known: {sorted(VIDEO_ADAPTERS)})")
             _require(self.video, "channel_url", f"{ctx}.video")
+            live_url = self.video.get("live_url")
+            if live_url is not None and not (isinstance(live_url, str) and live_url.startswith("https://")):
+                raise ConfigError(f"{ctx}.video: 'live_url' must be an https URL, got {live_url!r}")
 
         self.agendas: dict = _require(raw, "agendas", ctx)
         adapter = _require(self.agendas, "adapter", f"{ctx}.agendas")
+        # Only the BoardBook matcher chooses between a meeting's live version
+        # and its edited upload; anywhere else each would become a meeting.
+        if self.video and self.video.get("live_url") and adapter != "boardbook":
+            raise ConfigError(f"{ctx}.video: 'live_url' is only for a jurisdiction whose agendas "
+                              f"adapter is 'boardbook', not '{adapter}'")
         if adapter not in AGENDA_ADAPTERS:
             raise UnknownAdapterError(
                 f"{ctx}: unknown agendas adapter '{adapter}' "

@@ -8,6 +8,8 @@ Run: python -m unittest discover tests
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -98,6 +100,71 @@ class FindTest(unittest.TestCase):
     def test_nothing_until_the_other_meetings_transcript_is_here(self):
         (self.dir / "transcripts" / "bb_1.txt").unlink()
         self.assertEqual(self.find(), [])
+
+
+class SittingFetchTest(unittest.TestCase):
+    """An evening posted as one recording titled for neither of its meetings:
+    one caption fetch, and each meeting saved as its own part."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.cfg = make_config()
+        self.board = next(j.key for j in self.cfg.jurisdictions if j.agendas_adapter == "boardbook" and j.video)
+        (self.dir / "transcripts").mkdir()
+        state = {"processed": {
+            "bb_1": {"title": "Committee of the Whole Meeting - 2026-10-26", "source": self.board,
+                     "meeting_date": "20261026"},
+            "bb_2": {"title": "Special Meeting - 2026-10-26", "source": self.board, "meeting_date": "20261026"}}}
+        (self.dir / "state.json").write_text(json.dumps(state), encoding="utf-8")
+        self.meetings = [
+            {"id": "bb_1", "source": self.board, "isAgendaOnly": True, "title": "Committee of the Whole Meeting"},
+            {"id": "bb_2", "source": self.board, "isAgendaOnly": True, "title": "Special Meeting"}]
+        self.videos = [{"id": "livelivel1v", "title": "School Board Meeting - 10/26/26 Live Version",
+                        "url": "https://www.youtube.com/watch?v=livelivel1v", "live": True}]
+
+    def run_all(self, transcript):
+        args = mock.Mock(all=True, push=False, video_ids=[])
+        with mock.patch.object(ft, "_load_meetings", return_value=self.meetings), \
+                mock.patch.object(ft, "STATE_FILE", self.dir / "state.json"), \
+                mock.patch.object(ft, "TRANSCRIPTS_DIR", self.dir / "transcripts"), \
+                mock.patch.object(ft, "UNAVAILABLE_FILE", self.dir / "transcripts" / "unavailable.json"), \
+                mock.patch.object(ft.youtube, "list_videos", return_value=self.videos), \
+                mock.patch.object(ft, "find_agenda_only_meetings", return_value=[]), \
+                mock.patch.object(ft, "find_audio_matches", return_value=[]), \
+                mock.patch.object(ft, "find_unprocessed_channel_videos", return_value=[]), \
+                mock.patch.object(ft, "fetch_transcript", return_value=transcript) as fetch, \
+                contextlib.redirect_stdout(io.StringIO()):
+            ft._run(args, self.cfg, [])
+        return fetch
+
+    def saved(self, name):
+        path = self.dir / "transcripts" / name
+        return path.read_text(encoding="utf-8") if path.exists() else None
+
+    def test_each_meeting_is_saved_as_its_part_with_the_recordings_address(self):
+        fetch = self.run_all(SITTING)
+        fetch.assert_called_once_with("livelivel1v")
+        self.assertTrue(self.saved("bb_2.txt").startswith("It is 6:05"))
+        self.assertNotIn("tax levy", self.saved("bb_1.txt"))
+        self.assertEqual(json.loads(self.saved("bb_2.meta.json")), {
+            "title": "Special Meeting - 2026-10-26", "source": self.board, "meeting_date": "20261026",
+            "video_url": "https://www.youtube.com/watch?v=livelivel1v", "part_of": "livelivel1v"})
+
+    def test_a_meeting_never_called_to_order_by_name_stays_agenda_only(self):
+        self.run_all(SITTING.replace("calling the special meeting to order", "calling us back to order"))
+        self.assertIsNone(self.saved("bb_2.txt"))
+        self.assertIsNone(self.saved("bb_2.meta.json"), "no sidecar pointing a card at a recording it has no part of")
+        self.assertIsNotNone(self.saved("bb_1.txt"))
+
+    def test_an_edited_upload_that_day_takes_the_live_versions_place(self):
+        self.videos.append({"id": "editededit1", "title": "School Board Committee of the Whole Meeting - 10/26/26",
+                            "url": "https://www.youtube.com/watch?v=editededit1"})
+        fetch = self.run_all(SITTING)
+        fetch.assert_called_once_with("editededit1")
+        self.assertEqual(self.saved("bb_1.txt"), SITTING)
+        self.assertIsNone(self.saved("bb_2.txt"), "its part comes from bb_1's transcript on the next run")
 
 
 class AudioTitleTest(unittest.TestCase):
