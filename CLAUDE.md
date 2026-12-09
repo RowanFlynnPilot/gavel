@@ -40,6 +40,14 @@ WPR is Instance Zero and the permanent reference deployment.
   channel; municode jurisdictions with an `audio_url` (e.g. Kronenwetter's
   SoundCloud) go through audio download + local Whisper (seeded with the
   jurisdiction's `officials` as a vocabulary hint).
+  `scripts/refresh-transcripts.ps1` is what the operator machine's scheduled
+  task runs (fetch, commit, push). It ends by starting the pipeline workflow
+  with the GitHub CLI, whether or not anything new was fetched, because
+  GitHub starts only some of the workflow's scheduled runs (two or three of
+  six a day in late 2026). It starts nothing while a run is queued or in
+  progress: the workflow's concurrency group would cancel that run. The
+  workflow is found by what it runs (`python -m engine.pipeline`), so the
+  file may be named anything; **keep that command in exactly one workflow**.
 - `python -m engine.ics [--out data/meetings.ics] [--days N]` — subscribable
   calendar feed (deterministic; America/Chicago only in v1, other timezones
   raise ConfigError)

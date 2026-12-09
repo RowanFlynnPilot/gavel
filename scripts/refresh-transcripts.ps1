@@ -11,8 +11,12 @@
     never-ingested YouTube meetings, matches agenda-platform meetings to their
     channel recordings, and Whisper-transcribes audio-only jurisdictions
     (capped per run by MAX_AUDIO_JOBS). This script then commits everything
-    new or changed under transcripts/ and pushes; CI re-summarizes on its next
-    run. No API key is needed here.
+    new or changed under transcripts/ and pushes. No API key is needed here.
+
+    It ends by starting the pipeline workflow (GitHub CLI, signed in as the
+    operator), whether or not anything new was fetched: GitHub starts only
+    some of the workflow's own scheduled runs, so this task is the schedule
+    the tracker can count on. -NoPush starts nothing.
 
     A scheduled task has no console, so every run writes
     logs\refresh-<time>.log (kept 14 days), the only record of what it did.
@@ -57,6 +61,43 @@ function Invoke-Logged([string]$CommandLine) {
     Add-Content -Path $LogFile -Value "> $CommandLine" -Encoding UTF8
     cmd /c "$CommandLine >> `"$LogFile`" 2>&1"
     return $LASTEXITCODE
+}
+
+# GitHub starts only some of a workflow's scheduled runs (two or three of the
+# six a day in late 2026, with gaps of up to 23 hours), so each run of this
+# task starts the pipeline too. The workflow is the one that runs
+# engine.pipeline, whatever the instance calls it. A run already queued or in
+# progress is left alone: the workflow's concurrency group cancels the run in
+# progress when a new one starts, which would throw away work it has paid for.
+function Start-PipelineRun {
+    $found = @(Get-ChildItem (Join-Path $ProjectRoot ".github\workflows") -Filter "*.yml" |
+        Where-Object { Select-String -Path $_.FullName -Pattern "python -m engine.pipeline" -Quiet })
+    if ($found.Count -ne 1) {
+        Write-Log "[error] Expected one workflow that runs engine.pipeline, found $($found.Count); no run started"
+        return 1
+    }
+    $workflow = $found[0].Name
+    if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
+        Write-Log "[error] GitHub CLI (gh) not found; no run of $workflow started"
+        return 1
+    }
+    $json = gh run list --workflow $workflow --branch main --limit 10 --json status
+    if ($LASTEXITCODE -ne 0) {
+        Write-Log "[error] gh run list failed (exit $LASTEXITCODE); no run of $workflow started"
+        return 1
+    }
+    $active = @(($json | ConvertFrom-Json) | Where-Object { $_.status -ne "completed" })
+    if ($active.Count -gt 0) {
+        Write-Log "[ci] A run of $workflow is already under way; not starting another"
+        return 0
+    }
+    $code = Invoke-Logged "gh workflow run $workflow --ref main"
+    if ($code -ne 0) {
+        Write-Log "[error] gh workflow run $workflow failed (exit $code)"
+        return 1
+    }
+    Write-Log "[ci] Started a run of $workflow"
+    return 0
 }
 
 $env:PYTHONIOENCODING = "utf-8"
@@ -124,6 +165,7 @@ if (Test-Path (Join-Path $ProjectRoot "portal_cache")) {
 $staged = @(git diff --cached --name-only -- transcripts/ portal_cache/)
 if ($staged.Count -eq 0) {
     Write-Log "[done] Nothing new under transcripts/ or portal_cache/."
+    if (-not $NoPush -and (Start-PipelineRun) -ne 0) { $exitCode = 1 }
     exit $exitCode
 }
 $txt = @($staged | Where-Object { $_ -like "transcripts/*.txt" })
@@ -164,5 +206,6 @@ if ($code -ne 0) {
     exit 1
 }
 
-Write-Log "[done] Pushed. CI ingests these on its next run."
+Write-Log "[done] Pushed."
+if ((Start-PipelineRun) -ne 0) { $exitCode = 1 }
 exit $exitCode

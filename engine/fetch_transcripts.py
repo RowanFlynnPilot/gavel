@@ -38,6 +38,7 @@ from .adapters import boardbook as bb_adapter
 from .adapters import youtube
 from .config import (MEETINGS_JSON, STATE_FILE, WHISPER_MODEL, InstanceConfig,
                      load_instance, setup_logging)
+from .errors import ConfigError
 from .state import load_state
 from .transcripts import (_fetch_via_youtube_transcript_api, build_whisper_hint,
                           parse_vtt)
@@ -46,7 +47,19 @@ TRANSCRIPTS_DIR = Path("./transcripts")
 # Videos YouTube reports as private/removed. Committed with the transcripts so
 # CI's stuck-video watchdog can dismiss them and later runs stop retrying.
 UNAVAILABLE_FILE = TRANSCRIPTS_DIR / "unavailable.json"
-WORKFLOW_FILE = "pipeline.yml"
+WORKFLOWS_DIR = Path("./.github/workflows")
+
+
+def pipeline_workflow() -> str:
+    """File name of the workflow that runs the pipeline: the one that calls
+    engine.pipeline, whatever this instance named it. None, or more than
+    one, is a setup error."""
+    found = [p.name for p in sorted(WORKFLOWS_DIR.glob("*.yml"))
+             if "python -m engine.pipeline" in p.read_text(encoding="utf-8")]
+    if len(found) != 1:
+        raise ConfigError(f"expected one workflow in {WORKFLOWS_DIR} that runs "
+                          f"engine.pipeline, found {len(found)}: {found}")
+    return found[0]
 
 # The display window is max_meetings wide, so older gaps can never surface and
 # summarizing them is pure API spend. Widen for one run to recover from a
@@ -643,12 +656,15 @@ def _run(args: argparse.Namespace, cfg: InstanceConfig, failures: list[str]) -> 
                 return
         print("[OK] Pushed. The next CI run will auto-summarize from these transcripts.")
 
+        workflow = pipeline_workflow()
         try:
-            subprocess.run(["gh", "workflow", "run", WORKFLOW_FILE],
+            subprocess.run(["gh", "workflow", "run", workflow],
                            check=True, capture_output=True)
-            print("[OK] Triggered CI workflow.")
-        except Exception:
-            print("   (Install 'gh' CLI to auto-trigger the workflow)")
+            print(f"[OK] Started a run of {workflow}.")
+        except FileNotFoundError:
+            print("   (Install the GitHub CLI, gh, to start the workflow from here)")
+        except subprocess.CalledProcessError as e:
+            print(f"   Could not start {workflow}: {e.stderr.decode(errors='replace').strip()}")
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ from unittest import mock
 from engine import fetch_transcripts as ft
 from engine import ingest_transcript as ingest
 from engine.config import InstanceConfig
+from engine.errors import ConfigError
 
 
 def _quiet(fn, *args, **kwargs):
@@ -36,6 +37,34 @@ def _days_ago(n: int) -> str:
 
 def _proc(returncode=0, stdout="", stderr=""):
     return subprocess.CompletedProcess([], returncode, stdout, stderr)
+
+
+class PipelineWorkflowTest(unittest.TestCase):
+    """--push starts the workflow that runs the pipeline, whatever its file is
+    called (pipeline.yml in the template, update-meetings.yml at WP&R)."""
+
+    def workflows(self, files: dict[str, str]):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for name, text in files.items():
+            (Path(tmp.name) / name).write_text(text, encoding="utf-8")
+        return mock.patch.object(ft, "WORKFLOWS_DIR", Path(tmp.name))
+
+    def test_the_one_workflow_that_runs_the_pipeline_is_found_by_what_it_runs(self):
+        with self.workflows({"update-meetings.yml": "run: python -m engine.pipeline --days 14\n",
+                             "staleness-sentinel.yml": "PIPELINE_WORKFLOW: update-meetings.yml\n"}):
+            self.assertEqual(ft.pipeline_workflow(), "update-meetings.yml")
+
+    def test_none_or_two_is_a_setup_error(self):
+        with self.workflows({"sentinel.yml": "run: echo\n"}):
+            with self.assertRaises(ConfigError):
+                ft.pipeline_workflow()
+        with self.workflows({"a.yml": "python -m engine.pipeline\n", "b.yml": "python -m engine.pipeline\n"}):
+            with self.assertRaises(ConfigError):
+                ft.pipeline_workflow()
+
+    def test_this_repo_has_exactly_one(self):
+        self.assertTrue((ft.WORKFLOWS_DIR / ft.pipeline_workflow()).is_file())
 
 
 class AudioTitleDateTest(unittest.TestCase):
