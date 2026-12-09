@@ -225,6 +225,7 @@ def main() -> None:
             pass
 
     sidecar_duration = None
+    sidecar_video_url = None
     meta_path = meta_sidecar_path(vid_id)
     if meta_path.exists():
         try:
@@ -235,6 +236,7 @@ def main() -> None:
         source_key, title, meeting_date, upload_date = _apply_sidecar(
             meta, vid_id, source_key, title, meeting_date, upload_date)
         sidecar_duration = meta.get("duration")
+        sidecar_video_url = meta.get("video_url") or None
 
     if _needs_youtube_query(vid_id, title, meeting_date):
         print("[fetch] Querying YouTube for authoritative title and date...")
@@ -301,6 +303,11 @@ def main() -> None:
                     print(f"[ok]  Matched district recording: {v['id']} ({v['title'][:60]})")
         except Exception as e:
             print(f"[warn] Recording match failed: {str(e)[:120]}")
+    # A meeting held in another meeting's recording (the fetcher sliced its
+    # part out of that transcript) has no recording of its own to match.
+    if not video_url and sidecar_video_url:
+        video_url = url = sidecar_video_url
+        print(f"[ok]  Recording from sidecar: {video_url}")
 
     if not source_key:
         print(f"Error: Cannot detect source. Use --source with one of: "

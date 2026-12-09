@@ -37,7 +37,11 @@ WPR is Instance Zero and the permanent reference deployment.
   transcript fetcher (operator machine only; CI IPs are caption-blocked).
   Saves to transcripts/ for the CI ingest step; --push commits, pushes, and
   triggers the workflow. BoardBook entries match recordings on the district
-  channel; municode jurisdictions with an `audio_url` (e.g. Kronenwetter's
+  channel; a meeting held in the same recording as another that day (a
+  special meeting after a committee of the whole) gets its own part of that
+  transcript, cut where the chair calls it to order by name
+  (`boardbook.part_held_in`; no such call, or two, and it stays agenda-only);
+  municode jurisdictions with an `audio_url` (e.g. Kronenwetter's
   SoundCloud) go through audio download + local Whisper (seeded with the
   jurisdiction's `officials` as a vocabulary hint).
   `scripts/refresh-transcripts.ps1` is what the operator machine's scheduled

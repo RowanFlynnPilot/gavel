@@ -197,6 +197,42 @@ def match_recording(info: dict, videos: list[dict], others: list[str] | None = N
     return None
 
 
+_DATE_SUFFIX = re.compile(r"\s*-\s*\d{4}-\d{2}-\d{2}$")
+_TO_ORDER = re.compile(r"\bto order\b", re.I)
+MIN_PART_CHARS = 300
+
+
+def part_held_in(title: str, transcript: str) -> str | None:
+    """The part of another meeting's transcript that is this meeting, or None.
+
+    A board that holds two meetings in one sitting (a committee of the whole,
+    then a special meeting to adopt the budget) posts one recording, which
+    match_recording gives to one of them. The other is in it too when the
+    chair calls it to order by name ("It is 6:05 ... and I'm calling the
+    special meeting to order"): its part runs from that sentence to the next
+    call to order, or to the end.
+
+    None unless the transcript has exactly one such call for this kind of
+    meeting, and never for a closed meeting: better to stay agenda-only than
+    to file one meeting's business under another."""
+    kind = re.sub(r"\s+meeting$", "", _DATE_SUFFIX.sub("", title).strip(), flags=re.I).strip()
+    if not kind or "closed" in kind.lower():
+        return None
+    calls = list(re.finditer(
+        rf"\b{re.escape(kind)}\b(?:\s+meeting)?[^.?!]{{0,60}}?\bto order\b", transcript, re.I))
+    if len(calls) != 1:
+        return None
+    call = calls[0]
+
+    def sentence_start(pos: int) -> int:
+        ends = [m.end() for m in re.finditer(r"[.?!]\s", transcript[max(0, pos - 300):pos])]
+        return max(0, pos - 300) + ends[-1] if ends else pos
+
+    later = _TO_ORDER.search(transcript, call.end())
+    part = transcript[sentence_start(call.start()):sentence_start(later.start()) if later else len(transcript)]
+    return part.strip() if len(part.strip()) >= MIN_PART_CHARS else None
+
+
 def fetch_upcoming(agendas_cfg: dict, jurisdiction_key: str,
                    days_ahead: int) -> list[dict]:
     """Posted future meetings, plus the fallback_rules projection for months

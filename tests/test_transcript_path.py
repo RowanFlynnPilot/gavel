@@ -328,7 +328,7 @@ class SidecarAndUnavailableTest(_TranscriptsDir):
 class RunTest(_TranscriptsDir):
     """--all end to end with every finder and fetch mocked."""
 
-    def _run(self, gap, audio=(), captions=None, push=False):
+    def _run(self, gap, audio=(), captions=None, push=False, shared=()):
         captions = captions or {}
         calls: list[str] = []
 
@@ -346,6 +346,7 @@ class RunTest(_TranscriptsDir):
         git = mock.Mock(return_value=_proc(0))
         with mock.patch.object(ft, "find_agenda_only_meetings", return_value=[]), \
                 mock.patch.object(ft, "find_boardbook_video_matches", return_value=[]), \
+                mock.patch.object(ft, "find_meetings_in_shared_recordings", return_value=list(shared)), \
                 mock.patch.object(ft, "find_audio_matches", return_value=list(audio)), \
                 mock.patch.object(ft, "find_unprocessed_channel_videos", return_value=list(gap)), \
                 mock.patch.object(ft, "fetch_transcript", side_effect=fetch_transcript), \
@@ -374,6 +375,16 @@ class RunTest(_TranscriptsDir):
         meta = json.loads((self.dir / "gapvideo001.meta.json").read_text(encoding="utf-8"))
         self.assertEqual(meta, {"title": "Meeting gapvideo001", "source": "county", "meeting_date": "20260901",
                                 "upload_date": "20260902", "duration": 60})
+
+    def test_a_meeting_held_in_another_recording_is_saved_without_a_fetch(self):
+        meta = {"title": "Special Meeting - 2026-10-26", "source": "schools", "meeting_date": "20261026",
+                "video_url": "https://www.youtube.com/watch?v=abc", "part_of": "bb_1"}
+        shared = [{"id": "bb_2", "title": "Special Meeting", "text": "its part " * 60, "from": "bb_1", "meta": meta}]
+        calls, out, _git = self._run([], shared=shared)
+        self.assertEqual(calls, [], "nothing is downloaded")
+        self.assertEqual((self.dir / "bb_2.txt").read_text(encoding="utf-8"), "its part " * 60)
+        self.assertEqual(json.loads((self.dir / "bb_2.meta.json").read_text(encoding="utf-8")), meta)
+        self.assertIn("held in the recording of bb_1", out)
 
     def test_gone_video_is_recorded_then_skipped_on_the_next_run(self):
         gap = [self._gap("gonevideo01"), self._gap("gapvideo002")]

@@ -312,6 +312,43 @@ def find_boardbook_video_matches(cfg: InstanceConfig) -> list[dict]:
     return out
 
 
+def find_meetings_in_shared_recordings(cfg: InstanceConfig) -> list[dict]:
+    """Agenda-only bb_ meetings that were held in the recording of another
+    meeting of the same board that day, whose transcript is already here
+    (boardbook.part_held_in). Returns [{'id', 'title', 'text', 'meta'}]: the
+    text is that meeting's part of the transcript, saved under its own id, and
+    the sidecar carries the recording's address for the card."""
+    state = {}
+    if STATE_FILE.exists():
+        try:
+            state = json.loads(STATE_FILE.read_text(encoding="utf-8")).get("processed", {})
+        except json.JSONDecodeError:
+            pass
+    boards = {j.key for j in cfg.jurisdictions if j.agendas_adapter == "boardbook" and j.video}
+    out = []
+    for m in _load_meetings():
+        mid = str(m.get("id", ""))
+        info = state.get(mid) or {}
+        if not (m.get("isAgendaOnly") and mid.startswith("bb_") and m.get("source") in boards
+                and info.get("meeting_date")):
+            continue
+        for sid, other in state.items():
+            if sid == mid or not str(sid).startswith("bb_") or other.get("source") != m["source"] \
+                    or other.get("meeting_date") != info["meeting_date"]:
+                continue
+            tpath = TRANSCRIPTS_DIR / f"{sid}.txt"
+            if not tpath.exists():
+                continue
+            part = bb_adapter.part_held_in(info.get("title", ""), tpath.read_text(encoding="utf-8"))
+            if part:
+                out.append({"id": mid, "title": m.get("title") or mid, "text": part, "from": sid,
+                            "meta": {"title": info.get("title", ""), "source": m["source"],
+                                     "meeting_date": info["meeting_date"],
+                                     "video_url": other.get("video_url", ""), "part_of": sid}})
+                break
+    return out
+
+
 def _parse_audio_track_date(title: str) -> str:
     """Parse YYYYMMDD from an audio track title. Formats seen on the
     Kronenwetter SoundCloud: 'June 8, 2026 ...', 'May 19th 2026 ...',
@@ -355,7 +392,7 @@ def _municipal_meeting_type(text: str) -> tuple:
         body = "plan"
     elif "police and fire" in t or "police & fire" in t or " pfc " in t:
         body = "police_fire"
-    elif "redevelopment" in t:
+    elif "redevelopment" in t or " rda " in t:
         body = "redevelopment"
     elif "village board" in t or " vb " in t or "board meeting" in t:
         body = "village_board"
@@ -544,6 +581,9 @@ def _run(args: argparse.Namespace, cfg: InstanceConfig, failures: list[str]) -> 
                 for m in find_agenda_only_meetings()]
         jobs += [{"save": m["id"], "fetch": m["fetch_id"], "title": m["title"]}
                  for m in find_boardbook_video_matches(cfg)]
+        jobs += [{"save": m["id"], "fetch": m["from"], "title": m["title"], "text": m["text"],
+                  "meta": m["meta"]}
+                 for m in find_meetings_in_shared_recordings(cfg)]
         jobs += [{"save": m["id"], "fetch": m["id"], "fetch_url": m["fetch_url"],
                   "method": "whisper", "title": m["title"],
                   "whisper_hint": m.get("whisper_hint", "")}
@@ -559,7 +599,9 @@ def _run(args: argparse.Namespace, cfg: InstanceConfig, failures: list[str]) -> 
             return
         print(f"Found {len(jobs)} agenda-only meeting(s) with recordings:\n")
         for j in jobs:
-            if j.get("method") == "whisper":
+            if j.get("text"):
+                via = f" (held in the recording of {j['fetch']})"
+            elif j.get("method") == "whisper":
                 via = " (audio -> Whisper)"
             elif j["fetch"] != j["save"]:
                 via = f" (video {j['fetch']})"
@@ -573,7 +615,7 @@ def _run(args: argparse.Namespace, cfg: InstanceConfig, failures: list[str]) -> 
     to_fetch = []
     for j in jobs:
         tpath = TRANSCRIPTS_DIR / f"{j['save']}.txt"
-        if j.get("method") != "whisper" and j["fetch"] in gone_ids:
+        if j.get("method") != "whisper" and not j.get("text") and j["fetch"] in gone_ids:
             print(f"\n[skip] {j['save']} — video is private/removed ({UNAVAILABLE_FILE})")
             continue
         # Before the exists check: transcripts fetched before sidecars existed
@@ -597,7 +639,10 @@ def _run(args: argparse.Namespace, cfg: InstanceConfig, failures: list[str]) -> 
     for j in to_fetch:
         print(f"\n{'='*50}")
         print(f"Fetching: {j['save']}")
-        if j.get("method") == "whisper":
+        if j.get("text"):
+            print(f"  its part of the transcript of {j['fetch']}")
+            text = j["text"]
+        elif j.get("method") == "whisper":
             print(f"  {j['fetch_url']}")
             text = fetch_transcript_whisper_url(j["fetch_url"],
                                                 whisper_hint=j.get("whisper_hint", ""))
