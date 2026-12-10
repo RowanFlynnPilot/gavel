@@ -253,6 +253,18 @@ at finance") isn't a result; a self-correction takes the second tally; a pass
 with yes ≤ no is left out as unclear. Bodies that don't say tallies aloud
 still get their votes from the model alone.
 
+## Agenda times
+
+A transcript carries a time mark about every five minutes (`[5:00]`,
+`[1:10:00]`): `transcripts.parse_vtt` writes them from captions fetched with
+yt-dlp, `transcripts._with_marks` from youtube-transcript-api's snippets.
+`summarize.hold_times` keeps an agenda item's `time` only when it is a clock
+time between the first and last mark (give or take one gap); anything else,
+and every time from a transcript with no marks, is "N/A". The frontend links
+a time to that second of the recording, so a time is never estimated.
+Whisper transcripts have no marks. A part cut from a shared recording keeps
+the recording's own times.
+
 ## Agenda previews
 
 The normal pipeline run attaches a `preview` to upcoming meetings in the next

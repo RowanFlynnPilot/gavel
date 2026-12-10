@@ -48,6 +48,42 @@ _EXPLICIT_NO_CAPTIONS = (
 )
 
 
+# A transcript carries a "[M:SS]" mark about this often. Agenda times in a
+# summary come from these marks and from nowhere else (summarize.hold_times).
+MARK_EVERY_MIN = 5
+TIME_MARK_RE = re.compile(r"\[(\d{1,2}):(\d{2})(?::(\d{2}))?\]")
+
+
+def time_mark(seconds: float) -> str:
+    h, rest = divmod(int(seconds), 3600)
+    m, s = divmod(rest, 60)
+    return f"[{h}:{m:02d}:{s:02d}]" if h else f"[{m}:{s:02d}]"
+
+
+def mark_seconds(transcript: str) -> list[int]:
+    """Every time mark in a transcript, in seconds."""
+    out = []
+    for a, b, c in TIME_MARK_RE.findall(transcript):
+        out.append(int(a) * 3600 + int(b) * 60 + int(c) if c else int(a) * 60 + int(b))
+    return out
+
+
+def _with_marks(snippets: list[tuple[float, str]]) -> str:
+    """Caption snippets (start in seconds, text) as one transcript with the
+    same marks parse_vtt writes."""
+    parts: list[str] = []
+    last_minute = -MARK_EVERY_MIN
+    for start, text in snippets:
+        text = (text or "").strip()
+        if not text:
+            continue
+        if start is not None and start // 60 >= last_minute + MARK_EVERY_MIN:
+            parts.append(time_mark(start))
+            last_minute = int(start // 60)
+        parts.append(text)
+    return " ".join(parts)
+
+
 def parse_vtt(raw: str) -> str:
     """Convert raw WebVTT into a flat transcript with ~5-minute timestamps.
 
@@ -55,7 +91,7 @@ def parse_vtt(raw: str) -> str:
     transcript (e.g. "yes", "all in favor") survive intact.
     """
     lines: list[str] = []
-    last_ts_minute = -5
+    last_ts_minute = -MARK_EVERY_MIN
     for line in raw.splitlines():
         line = line.strip()
         if (not line
@@ -68,9 +104,8 @@ def parse_vtt(raw: str) -> str:
             if ts_m:
                 h, m, s = (int(ts_m.group(i)) for i in (1, 2, 3))
                 total_min = h * 60 + m
-                if total_min >= last_ts_minute + 5:
-                    ts_str = f"{h}:{m:02d}:{s:02d}" if h > 0 else f"{m}:{s:02d}"
-                    lines.append(f"[{ts_str}]")
+                if total_min >= last_ts_minute + MARK_EVERY_MIN:
+                    lines.append(time_mark(h * 3600 + m * 60 + s))
                     last_ts_minute = total_min
             continue
         line = _HTML_TAG_RE.sub("", line)
@@ -113,7 +148,7 @@ def _fetch_via_youtube_transcript_api(
         api = YouTubeTranscriptApi(http_client=session)
         result = api.fetch(video_id, languages=list(languages))
         entries = list(result)
-        text = " ".join(getattr(s, "text", "").strip() for s in entries).strip()
+        text = _with_marks([(getattr(s, "start", None), getattr(s, "text", "")) for s in entries])
         if text and len(text) > 200:
             return text
     except TypeError:
@@ -125,7 +160,7 @@ def _fetch_via_youtube_transcript_api(
         get_transcript = getattr(YouTubeTranscriptApi, "get_transcript", None)
         if get_transcript:
             entries = get_transcript(video_id, languages=list(languages))
-            text = " ".join(e["text"] for e in entries).strip()
+            text = _with_marks([(e.get("start"), e["text"]) for e in entries])
             if len(text) > 200:
                 return text
     except Exception:

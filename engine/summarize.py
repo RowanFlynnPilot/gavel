@@ -19,6 +19,7 @@ from datetime import datetime
 from . import vote_announcements
 from .claude import call_claude, parse_summary_json
 from .config import CLAUDE_MODEL, CLAUDE_MODEL_AGENDA, MAX_TRANSCRIPT_CHARS
+from .transcripts import MARK_EVERY_MIN, mark_seconds
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +146,32 @@ def _finish(result: dict, issues: list[dict] | None, member_votes: bool = False)
     return result
 
 
+_CLOCK = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}))?")
+
+
+def hold_times(result: dict, transcript: str) -> dict:
+    """Keep an agenda time only where the transcript's time marks support it:
+    a clock time between the first and last mark, give or take the gap between
+    marks. Anything else becomes "N/A". A transcript with no marks gives the
+    model nothing to read a time from, and it used to supply times anyway:
+    most recordings ended before their last "agenda time". The frontend links
+    each time to that second of the recording."""
+    marks = mark_seconds(transcript)
+    slack = (MARK_EVERY_MIN + 1) * 60  # a mark waits for the first caption of its minute
+    agenda = result.get("agenda")
+    for entry in agenda if isinstance(agenda, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        m = _CLOCK.fullmatch(str(entry.get("time") or "").strip())
+        if m and marks:
+            a, b, c = m.groups()
+            at = int(a) * 3600 + int(b) * 60 + int(c) if c else int(a) * 60 + int(b)
+            if marks[0] - slack <= at <= marks[-1] + slack:
+                continue
+        entry["time"] = "N/A"
+    return result
+
+
 def _date_line(meeting_date: str | None) -> str:
     """Prompt line stating when the meeting was held (from YYYYMMDD). A
     recording almost never says the year aloud, and with no date in the prompt
@@ -220,7 +247,7 @@ Produce a JSON object with this exact structure and nothing else - no markdown, 
 
 Rules:
 - This is a transcript of a REAL meeting. Report outcomes, not plans.
-- agenda: extract timestamps from transcript (format: "M:SS" or "H:MM:SS"). Include 5-10 items.
+- agenda: include 5-10 items. The transcript may carry time marks in square brackets, like [5:00] or [1:10:00], about every five minutes. Give each item the time it began, worked out from the marks around it (format "M:SS" or "H:MM:SS"). If the transcript has no such marks, use "N/A" for every time. Never estimate a time without them.
 - discussions: focus on WHAT WAS DECIDED or DEBATED, not just what the topic was.
 - Include vote results where mentioned (e.g. "Approved 5-2", "Passed unanimously").
 - votes: ONLY votes actually taken — empty array if none. Never invent movers, seconders, or tallies; use null for anything not stated in the transcript.
@@ -239,6 +266,7 @@ Rules:
                       meeting_id=meeting_id, jurisdiction=jurisdiction,
                       purpose="transcript_summary")
     result = _finish(parse_summary_json(raw, "transcript"), issues, member_votes=True)
+    hold_times(result, transcript[:MAX_TRANSCRIPT_CHARS])
     # How much of the transcript the model saw (engine.audit_votes reports a cut).
     result["_transcript_chars"] = min(len(transcript), MAX_TRANSCRIPT_CHARS)
     return result
