@@ -73,6 +73,18 @@ class ArchiveFooterTest(unittest.TestCase):
         self.assertEqual(current.read_text(encoding="utf-8"), current_before)
         self.assertEqual(pages.refresh_archive_footers(cfg, self.dir, BASE), 0, "idempotent")
 
+    def test_the_line_under_the_overview_no_longer_says_ai_assisted(self):
+        """New pages and pages already on disk: the "How this works" page is
+        the one place that says how summaries are made."""
+        cfg = make_config()
+        new = pages.render_page(cfg, {**MEETING, "id": "bb_77"}, BASE, noindex=False)
+        self.assertNotIn("AI-assisted", new)
+        self.assertIn("These summaries review the public record and are not a substitute for official minutes.", new)
+        old = self._page("bb_77", new.replace("These summaries review", "These AI-assisted summaries review"))
+        self.assertEqual(pages.refresh_archive_footers(cfg, self.dir, BASE), 1)
+        self.assertEqual(old.read_text(encoding="utf-8"), new)
+        self.assertEqual(pages.refresh_archive_footers(cfg, self.dir, BASE), 0, "idempotent")
+
     def test_without_an_address_only_the_permalink_form_changes(self):
         old = self._page("abc", self.OLD.format(base=BASE, mid="abc"))
         self.assertEqual(pages.refresh_archive_footers(make_config(), self.dir, BASE), 1)

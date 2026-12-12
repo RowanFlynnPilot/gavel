@@ -590,9 +590,10 @@ that already passes is untouched. No text is set under 11px, the page has
 real headings (h1 the tracker's name, h2 the panel and the open meeting, h3
 its sections), and every summary opens with a line saying what record it was
 written from and that it is not the official record. That line does not say
-"AI-assisted" (Rowan, Dec. 12, 2026: the publisher reviews each summary);
-the coverage note under the list, the archive pages and the "How this
-works" page still do.
+"AI-assisted" (Rowan, Dec. 12, 2026: the publisher reviews each summary),
+and neither does the coverage note under the list nor an archive page; the
+"How this works" page is the one place that says it
+(`refresh_archive_footers` rewords pages already on disk).
 
 Other optional fields, all validated at load:
 - `instance.ics_uid_domain` (default `"gavel"`; letters, digits, dots,

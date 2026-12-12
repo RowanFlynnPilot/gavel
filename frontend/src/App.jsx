@@ -2933,7 +2933,7 @@ function Tracker() {
                     const sep = i < arr.length - 1 ? (i === arr.length - 2 ? ", and " : ", ") : "";
                     return sep ? [link, sep] : [link];
                   })}
-                  {" "}meetings. Summaries are AI-assisted: software writes them from public agendas, recordings, minutes and vote records. They are not a substitute for official minutes.
+                  {" "}meetings. Summaries are written from public agendas, recordings, minutes and vote records. They are not a substitute for official minutes.
                   {ABOUT_URL && <>
                     {" "}
                     <a href={ABOUT_URL} target="_blank" rel="noreferrer"

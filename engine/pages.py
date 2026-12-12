@@ -62,20 +62,25 @@ def _footer_links(cfg: InstanceConfig, base_url: str, meeting_id: str, what: str
     return links
 
 
+# The line under a page's overview. It said "These AI-assisted summaries" until
+# Dec. 2026; the "How this works" page is where that is said now.
+_NOT_OFFICIAL = "These summaries review the public record"
+_NOT_OFFICIAL_WAS = "These AI-assisted summaries review the public record"
+
 _FOOTER_LINKS = re.compile(
     r'<a href="[^"]*/#(?:m/)?[\w-]+">Permalink in the tracker</a></footer>')
 
 
 def refresh_archive_footers(cfg: InstanceConfig, pages_dir: Path, base_url: str) -> int:
-    """Rewrite the footer links of pages already on disk to the current form.
-    Returns the number of pages changed. A page that already has a correction
-    link is left alone."""
+    """Rewrite the footer links of pages already on disk to the current form,
+    and the line under the overview to its current wording. Returns the number
+    of pages changed. A page already in the current form is left alone."""
     n = 0
     for page in pages_dir.glob("*/index.html"):
         text = page.read_text(encoding="utf-8")
         mid = page.parent.name
         links = _footer_links(cfg, base_url, mid, f"meeting {mid}")
-        new = _FOOTER_LINKS.sub(lambda _m: links + "</footer>", text)
+        new = _FOOTER_LINKS.sub(lambda _m: links + "</footer>", text).replace(_NOT_OFFICIAL_WAS, _NOT_OFFICIAL)
         if new != text:
             page.write_text(new, encoding="utf-8")
             n += 1
@@ -244,7 +249,7 @@ def render_page(cfg: InstanceConfig, m: dict, base_url: str, noindex: bool) -> s
     {f'<a class="cta alt" href="{E(m.get("url", ""))}">{"Watch / source" if m.get("duration") else "Meeting page"}</a>' if m.get('url') else ''}
     {f'<a class="cta alt" href="{E(m.get("docUrl", ""))}">Agenda &amp; documents</a>' if m.get('docUrl') else ''}
   </p>
-  <div class="prov">{provenance} These AI-assisted summaries review the public record and are not a substitute for official minutes. <a href="{base_url}/about/">How this works</a>.</div>
+  <div class="prov">{provenance} {_NOT_OFFICIAL} and are not a substitute for official minutes. <a href="{base_url}/about/">How this works</a>.</div>
   {votes_html}
   <h2>Discussion</h2>
   {disc or '<p><em>No detailed discussion summary available.</em></p>'}
