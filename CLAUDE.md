@@ -588,8 +588,11 @@ small steps until they have 4.5:1 contrast (WCAG AA) as text on
 pages use the same arithmetic from `engine.contrast`); a colour
 that already passes is untouched. No text is set under 11px, the page has
 real headings (h1 the tracker's name, h2 the panel and the open meeting, h3
-its sections), and every summary opens with a line saying it is AI-assisted
-and what record it was written from.
+its sections), and every summary opens with a line saying what record it was
+written from and that it is not the official record. That line does not say
+"AI-assisted" (Rowan, Dec. 12, 2026: the publisher reviews each summary);
+the coverage note under the list, the archive pages and the "How this
+works" page still do.
 
 Other optional fields, all validated at load:
 - `instance.ics_uid_domain` (default `"gavel"`; letters, digits, dots,

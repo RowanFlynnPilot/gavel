@@ -1165,7 +1165,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
           <div style={{ borderLeft: `4px solid ${src.accent}`, paddingLeft: "20px", marginBottom: "26px" }}>
             <h3 style={{ margin: "0 0 8px", fontWeight: 400, fontFamily: FONT_DISPLAY, fontSize: "12px", letterSpacing: "0.18em", color: src.accent }}>MEETING OVERVIEW</h3>
             <p style={{ fontFamily: FONT_BODY, fontSize: "13.5px", lineHeight: 1.5, color: "#5a5a5a", margin: "0 0 10px" }}>
-              AI-assisted summary, written by software from {summaryBasis(meeting)}. It is not the official record.
+              Written from {summaryBasis(meeting)}. It is not the official record.
               {meeting.scanned && " The document was posted as a scanned image and read by software, so check figures and names against the original."}
             </p>
             <p style={{ fontFamily: FONT_BODY, fontSize: "16.5px", lineHeight: 1.8, color: INK, margin: 0, fontStyle: "italic" }}>{meeting.overview}</p>
