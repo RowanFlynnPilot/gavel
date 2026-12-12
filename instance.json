@@ -380,12 +380,6 @@
             "weekday": 1,
             "nth": 2,
             "time": "6:00 PM"
-          },
-          {
-            "name": "Mountain Bay Metro Police Oversight",
-            "weekday": 3,
-            "nth": 3,
-            "time": "6:00 PM"
           }
         ]
       },
