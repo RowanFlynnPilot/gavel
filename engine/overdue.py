@@ -30,7 +30,8 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
-from .config import (DEFAULT_EXPECTED_LAG_DAYS, MEETINGS_JSON, MINUTES_ADAPTERS, UNRECORDED_PREFIX, VOTE_ADAPTERS,
+from .config import (DEFAULT_EXPECTED_LAG_DAYS, MEETINGS_JSON, MINUTES_ADAPTERS, PORTAL_PREFIX, UNRECORDED_PREFIX,
+                     VOTE_ADAPTERS,
                      InstanceConfig, Jurisdiction, load_instance, utf8_console)
 
 _CLOSED = re.compile(r"\bclosed\b", re.IGNORECASE)
@@ -66,6 +67,15 @@ def unrecorded_wait(jur: Jurisdiction, meeting_id: str) -> int | None:
     return int(jur.agendas.get("minutes_upgrade_window_days", MINUTES_WINDOW_DAYS))
 
 
+def agenda_is_final(jur: Jurisdiction, meeting_id: str) -> bool:
+    """True for a meeting made from the portal for a body a recorded board
+    never records (a civicclerk board's `unrecorded`): no recording is coming,
+    and the portal records votes for few such bodies, so nothing is overdue.
+    When votes are recorded the summary is still redone."""
+    prefix = PORTAL_PREFIX.get(jur.agendas_adapter)
+    return bool(prefix and jur.video is not None and str(meeting_id).startswith(f"{prefix}_"))
+
+
 def find_overdue(cfg: InstanceConfig, meetings: list[dict], today: date,
                  source: str | None = None) -> list[dict]:
     """Agenda-only meetings held more than expected_lag_days ago, longest
@@ -80,7 +90,7 @@ def find_overdue(cfg: InstanceConfig, meetings: list[dict], today: date,
             continue
         jur = cfg.by_key.get(m.get("source", ""))
         where = _upgrade_path(jur) if jur else "unknown jurisdiction (not in instance.json)"
-        if where is None:
+        if where is None or (jur and agenda_is_final(jur, m.get("id", ""))):
             continue
         try:
             held = datetime.strptime(m.get("date", ""), "%B %d, %Y").date()

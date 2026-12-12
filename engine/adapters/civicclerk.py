@@ -221,8 +221,18 @@ def list_recent(agendas_cfg: dict, since: date) -> list[dict]:
             "name": name,
             "date": (e.get("eventDate") or "")[:10],
             "url": f"{portal}/event/{e['id']}/files",
+            "category": e.get("eventCategoryName") or "",
         })
     return results
+
+
+def categories(agendas_cfg: dict) -> set[str]:
+    """The names the portal files its events under ("Plan Commission",
+    "Historic Preservation Commission"): what `agendas.unrecorded` names a
+    body by."""
+    r = requests.get(f"{agendas_cfg['api_base']}/EventCategories", headers=_HEADERS, timeout=15)
+    r.raise_for_status()
+    return {c.get("categoryDesc") or "" for c in r.json().get("value", [])} - {""}
 
 
 def events_on(agendas_cfg: dict, day: date) -> list[dict]:

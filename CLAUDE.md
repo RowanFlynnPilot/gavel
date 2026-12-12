@@ -543,6 +543,14 @@ agendas and minutes"; without Tesseract, save a .txt). Readers' links go
   counts as overdue). A heading the page no longer has is an
   AdapterStructureError. Before naming a body, check the channel: a body
   that is sometimes recorded would get two cards for one meeting.
+  A civicclerk board with a channel takes `unrecorded` too, naming bodies by
+  the portal's own event category (Wausau's advisory boards and
+  commissions). Their meetings are made as a portal-first board's are
+  (`cc_<event id>`), from the agenda and again when the portal records
+  votes. The portal records votes for few such bodies, so their agenda
+  summaries count as final, not overdue. A meeting the portal files under
+  another category ("General") is not picked up: the category decides,
+  never a meeting's wording.
 - `committee_map`: substring (lowercased, "and"→"&" normalized) → display
   name for badges
 - `title_strip_patterns`: regexes removed from display titles (the source

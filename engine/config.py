@@ -283,6 +283,13 @@ class Jurisdiction:
                 f"{ctx}: unknown agendas adapter '{adapter}' "
                 f"(known: {sorted(AGENDA_ADAPTERS)})")
         # Per-adapter required fields — fail at load, not mid-scrape.
+        if adapter in ("civicclerk", "agendacenter"):
+            unrecorded = self.agendas.get("unrecorded", [])
+            if not isinstance(unrecorded, list) or not all(isinstance(n, str) and n.strip() for n in unrecorded):
+                raise ConfigError(f"{ctx}.agendas.unrecorded must be a list of the names the board's own site "
+                                  "files those bodies under")
+        elif "unrecorded" in self.agendas:
+            raise ConfigError(f"{ctx}.agendas.unrecorded is for a civicclerk or agendacenter board")
         if adapter == "civicclerk":
             _require(self.agendas, "api_base", f"{ctx}.agendas")
             _require(self.agendas, "portal", f"{ctx}.agendas")
@@ -316,9 +323,6 @@ class Jurisdiction:
             _require(self.agendas, "label", f"{ctx}.agendas")
         elif adapter == "agendacenter":
             _require(self.agendas, "base", f"{ctx}.agendas")
-            unrecorded = self.agendas.get("unrecorded", [])
-            if not isinstance(unrecorded, list) or not all(isinstance(n, str) and n.strip() for n in unrecorded):
-                raise ConfigError(f"{ctx}.agendas.unrecorded must be a list of the page's section headings")
         elif adapter == "municode":
             _require(self.agendas, "base", f"{ctx}.agendas")
             _require(self.agendas, "blob_base", f"{ctx}.agendas")

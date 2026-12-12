@@ -288,7 +288,18 @@
         "adapter": "civicclerk",
         "api_base": "https://wausauwi.api.civicclerk.com/v1",
         "portal": "https://wausauwi.portal.civicclerk.com",
-        "days_ahead": 45
+        "days_ahead": 45,
+        "unrecorded": [
+          "Bicycle & Pedestrian Advisory Committee",
+          "Building Advisory Board",
+          "Business Improvement District Board",
+          "Citizen Advisory Committee",
+          "Community Development Authority",
+          "Historic Preservation Commission",
+          "Liquor License Review Subcommittee",
+          "Sustainability, Energy & Environment Committee",
+          "Wausau Arts Commission"
+        ]
       },
       "title_strip_patterns": [
         "^(City of\\s+)?Wausau\\s+"

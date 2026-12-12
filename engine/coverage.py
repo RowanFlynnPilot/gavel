@@ -47,7 +47,7 @@ from pathlib import Path
 
 from .adapters.rule_schedule import listed_days, months_between, name_tokens, nth_weekday
 from .config import InstanceConfig, Jurisdiction, load_instance, utf8_console
-from .overdue import _CLOSED, _upgrade_path, unrecorded_wait
+from .overdue import _CLOSED, _upgrade_path, agenda_is_final, unrecorded_wait
 from .portal_votes import body_words
 from .previews import _AGENDA_TEXT, load_seen
 from .publish import _is_synthetic
@@ -132,7 +132,7 @@ def _after(jur: Jurisdiction, card: dict, today: date) -> str:
         return "summary"
     if _CLOSED.search(card["title"]):
         return "closed"
-    if _upgrade_path(jur) is None:
+    if _upgrade_path(jur) is None or agenda_is_final(jur, card["id"]):
         return "agenda_final"
     lag = unrecorded_wait(jur, card["id"]) or jur.expected_lag_days
     return "waiting" if (today - card["day"]).days <= lag else "overdue"

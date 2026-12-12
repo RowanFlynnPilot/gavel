@@ -195,3 +195,90 @@ class AroundTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ── A civicclerk board with a channel ────────────────────────────────────────
+
+def _city(**agendas):
+    raw = raw_instance()
+    raw["jurisdictions"].append({
+        "key": "oakton", "name": "City of Oakton", "short": "CITY", "accent": "#777777",
+        "video": {"adapter": "youtube", "channel_url": "https://youtube.example/@oakton"},
+        "agendas": {"adapter": "civicclerk", "api_base": "https://oakton.api.example/v1",
+                    "portal": "https://oakton.portal.example",
+                    "unrecorded": ["Historic Preservation Commission", "Arts Commission"], **agendas}})
+    return InstanceConfig(raw, Path("instance.json"))
+
+
+class FakePortal:
+    def __init__(self, events, known=("Historic Preservation Commission", "Arts Commission", "Plan Commission")):
+        self.events, self.known = events, set(known)
+
+    def categories(self, cfg):
+        return self.known
+
+    def list_recent(self, cfg, since):
+        return self.events
+
+
+class PortalBodiesTest(unittest.TestCase):
+    EVENTS = [
+        {"id": "11", "name": "Historic Preservation Commission Ad Hoc Meeting", "date": "2026-12-02",
+         "url": "https://oakton.portal.example/event/11/files", "category": "Historic Preservation  Commission"},
+        {"id": "12", "name": "Plan Commission Meeting", "date": "2026-12-02",
+         "url": "https://oakton.portal.example/event/12/files", "category": "Plan Commission"},
+        {"id": "13", "name": "Arts Commission Board Meeting", "date": "2026-12-03",
+         "url": "https://oakton.portal.example/event/13/files", "category": "General"},
+    ]
+
+    def setUp(self):
+        self.cfg = _city()
+        self.state = {"processed": {}}
+        self.made = []
+        for p in (mock.patch.object(pipeline, "save_state"),
+                  mock.patch.object(pipeline, "process_portal_meeting",
+                                    side_effect=lambda cfg, src, m, state: self.made.append(m["id"]) or True)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def fetch(self, portal, **kw):
+        with mock.patch.object(pipeline, "for_jurisdiction", return_value=portal):
+            return pipeline.fetch_unrecorded_portal_new(self.cfg, "oakton", self.state, 14, **kw)
+
+    def test_only_meetings_the_portal_files_under_a_named_body_are_made(self):
+        self.assertEqual(self.fetch(FakePortal(self.EVENTS)), 1)
+        self.assertEqual(self.made, ["11"], "a recorded body is left to its recording, and a meeting's "
+                                            "wording is never what decides")
+
+    def test_one_already_made_or_dismissed_is_left_alone(self):
+        self.state["processed"]["cc_11"] = {}
+        self.assertEqual(self.fetch(FakePortal(self.EVENTS)), 0)
+        self.state["processed"] = {}
+        self.cfg.skip_ids = frozenset({"cc_11"})
+        self.assertEqual(self.fetch(FakePortal(self.EVENTS)), 0)
+        self.assertEqual(self.fetch(FakePortal(self.EVENTS), dry_run=True), 0)
+        self.assertEqual(self.made, [])
+
+    def test_a_body_the_portal_no_longer_names_is_drift(self):
+        with self.assertRaisesRegex(AdapterStructureError, "Arts Commission"):
+            self.fetch(FakePortal(self.EVENTS, known=("Historic Preservation Commission",)))
+
+    def test_it_is_one_of_the_boards_checked(self):
+        self.assertEqual(pipeline._unrecorded(self.cfg, [j.key for j in self.cfg.jurisdictions]), ["oakton"])
+
+    def test_its_agenda_summary_is_final_not_overdue(self):
+        card = {"id": "cc_11", "source": "oakton", "title": "Historic Preservation Commission",
+                "date": "November 2, 2026", "isAgendaOnly": True}
+        video = {**card, "id": "kPvpA6dRbYM"}
+        got = overdue.find_overdue(self.cfg, [card, video], date(2026, 12, 12))
+        self.assertEqual([m["id"] for m in got], ["kPvpA6dRbYM"])
+        # a board with no channel keeps its lag: its cc_ meetings are its only record
+        self.assertFalse(overdue.agenda_is_final(self.cfg.by_key["city"], "cc_5"))
+
+    def test_the_setting_is_refused_where_it_means_nothing(self):
+        raw = raw_instance()
+        raw["jurisdictions"][0]["agendas"]["unrecorded"] = ["County Board"]
+        with self.assertRaisesRegex(ConfigError, "civicclerk or agendacenter"):
+            InstanceConfig(raw, Path("instance.json"))
+        with self.assertRaises(ConfigError):
+            _city(unrecorded="Arts Commission")

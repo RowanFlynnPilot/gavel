@@ -45,7 +45,7 @@ class ListRecentTest(unittest.TestCase):
         self.assertIn(f"eventDate%20ge%20{SINCE}", get.call_args.args[0])
         self.assertIn(f"eventDate%20le%20{TODAY}", get.call_args.args[0])
         self.assertEqual(rows, [{"id": "44", "name": "City Council", "date": "2026-10-20",
-                                 "url": "https://louisvilleco.portal.civicclerk.com/event/44/files"}])
+                                 "url": "https://louisvilleco.portal.civicclerk.com/event/44/files", "category": ""}])
 
     def test_legistar_lists_past_meetings_with_agendas(self):
         events = [

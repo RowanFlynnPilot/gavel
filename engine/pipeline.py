@@ -503,8 +503,43 @@ def upgrade_portal_from_minutes(cfg: InstanceConfig, source_key: str,
 # ── Bodies a recorded board never records (agendacenter `unrecorded`) ────────
 
 def _unrecorded(cfg: InstanceConfig, sources: list[str]) -> list[str]:
-    return [k for k in sources if cfg.by_key[k].agendas_adapter == "agendacenter"
-            and cfg.by_key[k].agendas.get("unrecorded")]
+    """Boards with a channel that name bodies never on it."""
+    return [k for k in sources if cfg.by_key[k].video is not None and cfg.by_key[k].agendas.get("unrecorded")]
+
+
+def _named(s: str) -> str:
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def fetch_unrecorded_portal_new(cfg: InstanceConfig, source_key: str, state: dict,
+                                days: int, dry_run: bool = False) -> int:
+    """A civicclerk board with a channel: the bodies named in
+    agendas.unrecorded are never on it, so their meetings are made from the
+    portal, as a board with no channel has all of its meetings made. Named by
+    the portal's own category, never by a meeting's wording."""
+    jur = cfg.jurisdiction(source_key)
+    adapter = for_jurisdiction(jur)
+    want = {_named(n): n for n in jur.agendas["unrecorded"]}
+    known = {_named(c) for c in adapter.categories(jur.agendas)}
+    missing = [n for k, n in want.items() if k not in known]
+    if missing:
+        raise AdapterStructureError(
+            f"{jur.name}: the portal has no category named {', '.join(repr(m) for m in missing)} "
+            f"(agendas.unrecorded); a body renamed there would otherwise go quiet")
+    since = date.today() - timedelta(days=days)
+    print(f"[fetch]  Checking {jur.name}'s unrecorded bodies since {since}...")
+    count = 0
+    for m in adapter.list_recent(jur.agendas, since):
+        if _named(m.get("category", "")) not in want:
+            continue
+        meeting_id = f"{PORTAL_PREFIX[jur.agendas_adapter]}_{m['id']}"
+        if meeting_id in state.get("processed", {}) or meeting_id in cfg.skip_ids:
+            continue
+        print(f"  [new]  New meeting: {m['name']} on {m['date']}")
+        if not dry_run and process_portal_meeting(cfg, source_key, m, state):
+            save_state(state)
+            count += 1
+    return count
 
 
 def fetch_unrecorded_new(cfg: InstanceConfig, source_key: str, state: dict,
@@ -1061,7 +1096,9 @@ def main() -> None:
 
     for src in _unrecorded(cfg, sources):
         try:
-            n = fetch_unrecorded_new(cfg, src, state, args.days or PORTAL_WINDOW_DAYS, dry_run=args.dry_run)
+            fetch = (fetch_unrecorded_new if cfg.by_key[src].agendas_adapter == "agendacenter"
+                     else fetch_unrecorded_portal_new)
+            n = fetch(cfg, src, state, args.days or PORTAL_WINDOW_DAYS, dry_run=args.dry_run)
             print(f"   {src}: {n} new meeting(s) of unrecorded bodies processed")
         except AdapterStructureError as e:
             logger.error("%s structure drift: %s", src, e)
@@ -1130,7 +1167,10 @@ def main() -> None:
         else:
             upgraded_ids += upgrade_municode_from_minutes(cfg, src, state)
     for src in _unrecorded(cfg, sources):
-        upgraded_ids += upgrade_unrecorded_from_minutes(cfg, src, state)
+        if cfg.by_key[src].agendas_adapter == "agendacenter":
+            upgraded_ids += upgrade_unrecorded_from_minutes(cfg, src, state)
+        else:
+            upgraded_ids += upgrade_portal_from_votes(cfg, src, state)
     for src in portal_first:
         upgraded_ids += upgrade_portal_from_votes(cfg, src, state)
         upgraded_ids += upgrade_portal_from_minutes(cfg, src, state)
