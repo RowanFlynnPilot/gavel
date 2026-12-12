@@ -30,7 +30,7 @@
     "touch_icon": "assets/apple-touch-icon.png"
   },
   "analytics": {
-    "plausible_domain": "wausaupilotandreview.com"
+    "host_origin": "https://wausaupilotandreview.com"
   },
   "reels": {
     "repo": "RowanFlynnPilot/wpr-reels",

@@ -356,6 +356,25 @@ class Jurisdiction:
         return self.agendas["adapter"]
 
 
+
+def _validate_analytics(block) -> None:
+    """analytics: {host_origin?, plausible_domain?}. host_origin is the
+    newsroom page's origin and nothing more ("https://example.com"): the
+    frontend hands reader events to a page at exactly that origin."""
+    if not isinstance(block, dict):
+        raise ConfigError("analytics must be an object")
+    unknown = set(block) - {"host_origin", "plausible_domain"}
+    if unknown:
+        raise ConfigError(f"analytics has unknown field(s): {', '.join(sorted(unknown))}")
+    origin = block.get("host_origin")
+    if origin is not None and not (isinstance(origin, str)
+                                   and re.fullmatch(r"https://[a-z0-9.-]+(:\d+)?", origin)):
+        raise ConfigError("analytics.host_origin must be an origin like "
+                          f"\"https://example.com\" (https, no path or trailing slash), got {origin!r}")
+    domain = block.get("plausible_domain")
+    if domain is not None and not (isinstance(domain, str) and domain.strip()):
+        raise ConfigError("analytics.plausible_domain must be a non-empty string")
+
 class InstanceConfig:
     """Validated instance.json."""
 
@@ -430,6 +449,7 @@ class InstanceConfig:
         # deployments must not compete with production for search ranking).
         self.seo: dict = raw.get("seo", {})
         self.analytics: dict = raw.get("analytics", {})
+        _validate_analytics(self.analytics)
         # Optional hand-off to a companion repo that drafts video reels from
         # newly transcribed meetings (engine.reels): {repo: "owner/name",
         # bodies: regex a meeting's title must match}. Absent = no hand-off.

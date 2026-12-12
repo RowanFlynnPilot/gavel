@@ -7,12 +7,22 @@ const IS_PREVIEW = typeof window !== "undefined"
   && /\/preview\/(index\.html)?$/.test(window.location.pathname);
 const DATA_URL = BASE_URL + (IS_PREVIEW ? "preview/" : "");
 
-// Plausible custom-event helper. No-op if the script hasn't loaded (it's queued
-// by the stub injected at boot) or is blocked. Each event name used here should
-// be added as a Goal in Plausible → Site Settings to surface in reports.
+// What a reader did, reported to whichever analytics the instance names.
+//   analytics.host_origin: the tracker sits in a frame on the newsroom's page,
+//     which already runs the newsroom's analytics. The event is handed to that
+//     page (and to no other) and a few lines of script there pass it on
+//     (docs/host-analytics.md). Nothing is loaded and no cookie is set in the
+//     frame. Opened on its own address, the tracker reports nothing.
+//   analytics.plausible_domain: Plausible's script, loaded at boot. Each event
+//     name must be added as a Goal in Plausible to show in its reports.
+let HOST_ORIGIN = null;
 function track(event, props) {
   try {
-    if (typeof window !== "undefined" && typeof window.plausible === "function") {
+    if (typeof window === "undefined") return;
+    if (HOST_ORIGIN && window.parent !== window) {
+      window.parent.postMessage({ type: "gavel-event", event, props: props || {} }, HOST_ORIGIN);
+    }
+    if (typeof window.plausible === "function") {
       window.plausible(event, props ? { props } : undefined);
     }
   } catch (e) { /* analytics must never break the UI */ }
@@ -264,14 +274,10 @@ function _applyConfig(config, meetings, upcoming) {
     });
   }
 
-  // Plausible Analytics. The tracker is embedded as an iframe on the newsroom
-  // site, so the parent page's analytics can't see usage inside it — this
-  // script captures the tool's own pageviews + engagement events and reports
-  // them to the configured property. Custom events (Meeting Opened, Filter,
-  // Bookmark, Outbound Link) must be added as Goals in Plausible → Site
-  // Settings → Goals to appear in reports.
+  // Analytics (see track). The editor's preview is not readership: it
+  // reports nothing.
+  HOST_ORIGIN = (!IS_PREVIEW && config.analytics && config.analytics.host_origin) || null;
   const plausibleDomain = config.analytics && config.analytics.plausible_domain;
-  // The editor's preview is not readership: it reports nothing.
   if (plausibleDomain && !IS_PREVIEW) {
     window.plausible = window.plausible || function () {
       (window.plausible.q = window.plausible.q || []).push(arguments);

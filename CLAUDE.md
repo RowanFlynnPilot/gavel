@@ -131,7 +131,7 @@ WPR is Instance Zero and the permanent reference deployment.
   meetings by board and by what they were summarized from, residents speaking
   per meeting next to the prior equal-length period, corrections by kind,
   agenda previews written, spend. No API calls. Run on demand; reader numbers
-  (Plausible) and alert subscribers are named in the report as not included.
+  (the analytics service) and alert subscribers are named in the report as not included.
   Hidden boards are left out of every count except spend unless
   `--include-hidden` is given.
 - `python -m engine.baseline --from YYYY-MM-DD --to YYYY-MM-DD [--out-dir
@@ -332,11 +332,11 @@ closedSession, generated}`, one Haiku call each (`purpose=agenda_preview`), thro
   by the six `items`). The Upcoming panel opens with "Your chance to speak":
   meetings in the next 8 days with a hearing, and the ones with only a public
   comment period behind one line; the Recent panel points to it. A click fires
-  the Plausible event `Chance To Speak` with `{source, kind: hearing|comment|
-  pointer, days_before}`. Add it as a Goal in Plausible.
-- The frontend's Upcoming panel expands a preview and fires the Plausible
+  the analytics event `Chance To Speak` with `{source, kind: hearing|comment|
+  pointer, days_before}` (see docs/host-analytics.md).
+- The frontend's Upcoming panel expands a preview and fires the analytics
   event `Agenda Preview` with `{source, days_before}` — the "agenda views
-  before the meeting" number in funder reports. Add it as a Goal in Plausible.
+  before the meeting" number in funder reports.
 
 ## Plain language, issues, votes by member
 
@@ -552,7 +552,10 @@ page; ics/roundup/pages link there), `seo` {pages_base_url, noindex,
 description, og_image, favicon, touch_icon — the last four are written into
 index.html's head at build time by the `gavel-instance-head` plugin in
 `frontend/vite.config.js`, for link previews and crawlers that don't run JS},
-`analytics` {plausible_domain}, `sponsor` {prompt, button, email, subject}.
+`analytics` {host_origin and/or plausible_domain: with `host_origin` the
+frontend hands reader events to the newsroom page the tracker is framed in,
+whose own analytics records them through the script in docs/host-analytics.md;
+WPR uses this with Google Analytics}, `sponsor` {prompt, button, email, subject}.
 
 Colours are a starting point, not the last word: the frontend deepens
 `theme.primary`, each jurisdiction's `accent` and a committee bar's `bg` in

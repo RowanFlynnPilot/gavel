@@ -154,8 +154,8 @@ class ProcessTest(PipelineTestCase):
         self.use(FakeAdapter(agenda=None, minutes=None))
         self.assertFalse(pipeline.process_portal_meeting(self.cfg, "district", self.M, self.state))
         self.assertEqual(self.state["processed"], {})
-        self.unread.assert_called_once_with("dg_77", "Regular Board Meeting - 2026-12-01", "district",
-                                            "2026-12-01", URL)
+        self.unread.assert_called_once_with("dg_77", f"Regular Board Meeting - {self.M['date']}", "district",
+                                            self.M["date"], URL)
 
 
 class LookBackTest(PipelineTestCase):
