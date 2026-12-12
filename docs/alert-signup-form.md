@@ -13,7 +13,7 @@ Shereen's or Rowan's.
 
 > Pick the boards and issues you care about. We'll email you when one of
 > them has an agenda coming up or a meeting we've summarized. At most one
-> email a morning, and none on a morning with nothing new for you.
+> email a day, and none on a day with nothing new for you.
 
 **Email address** (required)
 
@@ -75,12 +75,17 @@ Pilot & Review". Body:
 
 **After confirming:**
 
-> You're signed up. Alerts go out around 6 a.m. on mornings when something
-> is new for you. Change your choices any time from the link at the bottom
+> You're signed up. Alerts go out once a day, usually in the morning, on days when
+> something is new for you. Change your choices any time from the link at the bottom
 > of any alert.
 
 **[DECIDE]** Shereen approves all of the wording above, and the name and
 address the alerts come from.
+
+**When it sends.** The tracker sends with its first run at or after 6 a.m.
+Central, and its runs come at uneven times, so the wording promises a day,
+not an hour. If nothing is new in the morning and something arrives later,
+that day's email goes out later.
 
 ## Why 21 boxes is all right
 
