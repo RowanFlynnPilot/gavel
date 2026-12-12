@@ -393,6 +393,32 @@ jobs:
         if: github.ref == 'refs/heads/main' && steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
+      - name: Send the alert email
+        # Does nothing until instance.json has an `alerts` block (then it needs
+        # the BREVO_API_KEY secret, a Brevo key limited to email campaigns).
+        # After the deploy, so every link in the email already works. At most
+        # one email a local day, with the first run at or after
+        # alerts.send_hour; a day with nothing new sends nothing. The record of
+        # what went out is pushed at once: without it the next send would
+        # repeat the same items. No subscriber's address is read or logged.
+        id: alert_send
+        if: github.ref == 'refs/heads/main' && (steps.deployment.outcome == 'success' || steps.deployment_retry.outcome == 'success')
+        continue-on-error: true
+        env:
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+        run: |
+          python -m engine.alert_send --scheduled
+          git add -f data/alerts_sent.json 2>/dev/null || true
+          if git diff --staged --quiet; then exit 0; fi
+          git commit -m "chore: record the alert send [skip ci]"
+          for TRY in 1 2 3; do
+            if git pull --rebase --autostash origin "$GITHUB_REF_NAME" && git push; then exit 0; fi
+            git rebase --abort 2>/dev/null || true
+            sleep 15
+          done
+          echo "::error::The alert email went out but its record could not be pushed. The next send may repeat its items: add the send to data/alerts_sent.json by hand from this log."
+          exit 1
+
       - name: Maintain spending-alarm issue
         # data/costs.json records every Claude call (engine.claude). A
         # regression like the reference instance's June 2026 re-summarization
@@ -569,4 +595,10 @@ jobs:
         if: steps.pipeline.outcome == 'failure' || steps.ingest.outcome == 'failure'
         run: |
           echo "::error::Pipeline or transcript ingest failed earlier in this run (site still deployed with existing data). Check the step logs — named errors identify cookie refresh vs adapter drift vs API outage."
+          exit 1
+
+      - name: Surface an alert email that did not go out
+        if: always() && steps.alert_send.outcome == 'failure'
+        run: |
+          echo "::error::The alert email step failed. Its log says whether nothing was sent, a draft was left in Brevo, or the record of a send could not be pushed."
           exit 1

@@ -183,6 +183,70 @@ class RunTest(unittest.TestCase):
         self.assertEqual(posted.call_count, 0)
         self.assertIsNone(saved)
 
+    # ── the workflow's call ──────────────────────────────────────────────
+    # America/Chicago is UTC-5 on these dates: 11:00 UTC is 6:00 a.m.
+    RECORD = {"last_sent": "2027-03-22T12:00:00+00:00",
+              "sends": [{"at": "2027-03-22T12:00:00+00:00", "campaign": 40, "ids": ["a"], "audience": []}]}
+
+    def test_going_live_sets_the_starting_point_and_sends_nothing(self):
+        code, out, _, posted, saved = self.run_cli("--scheduled", "--now", "2027-03-23T15:00:00+00:00",
+                                                   feed=[entry("a")])
+        self.assertEqual(code, 0)
+        self.assertEqual(posted.call_count, 0)
+        self.assertEqual(saved, {"last_sent": "2027-03-23T15:00:00+00:00", "sends": []})
+
+    def test_a_scheduled_send_waits_for_the_morning_hour(self):
+        code, out, _, posted, saved = self.run_cli("--scheduled", "--now", "2027-03-23T10:59:00+00:00",
+                                                   feed=[entry("b")], record=self.RECORD)
+        self.assertEqual((code, posted.call_count), (0, 0))
+        self.assertIn("before 6:00", out)
+        self.assertEqual(saved, self.RECORD)
+
+    def test_the_first_run_after_the_hour_sends(self):
+        code, out, _, posted, saved = self.run_cli("--scheduled", "--now", "2027-03-23T11:00:00+00:00",
+                                                   feed=[entry("b")], record=self.RECORD,
+                                                   post=[Answer(201, {"id": 41}), Answer(204)])
+        self.assertEqual(code, 0)
+        self.assertEqual(saved["sends"][-1]["ids"], ["b"])
+        self.assertEqual(saved["last_sent"], "2027-03-23T11:00:00+00:00")
+
+    def test_one_email_a_local_day(self):
+        record = {"last_sent": "2027-03-23T11:00:00+00:00",
+                  "sends": self.RECORD["sends"] + [{"at": "2027-03-23T11:00:00+00:00", "campaign": 41,
+                                                    "ids": ["b"], "audience": []}]}
+        late = entry("c", first_seen="2027-03-23T14:00:00+00:00")
+        code, out, _, posted, saved = self.run_cli("--scheduled", "--now", "2027-03-23T19:00:00+00:00",
+                                                   feed=[late], record=record)
+        self.assertEqual((code, posted.call_count), (0, 0))
+        self.assertIn("already went out", out)
+        # 04:00 UTC on the 24th is still the evening of the 23rd in Chicago
+        code, out, _, posted, _ = self.run_cli("--scheduled", "--now", "2027-03-24T04:00:00+00:00",
+                                               feed=[late], record=record)
+        self.assertEqual(posted.call_count, 0)
+        code, out, _, posted, saved = self.run_cli("--scheduled", "--now", "2027-03-24T13:00:00+00:00", "--today",
+                                                   "2027-03-24", feed=[late], record=record,
+                                                   post=[Answer(201, {"id": 42}), Answer(204)])
+        self.assertEqual(saved["sends"][-1]["ids"], ["c"])
+
+    def test_a_morning_with_nothing_new_leaves_the_day_open(self):
+        code, out, _, posted, saved = self.run_cli("--scheduled", "--now", "2027-03-23T11:00:00+00:00",
+                                                   feed=[], record=self.RECORD)
+        self.assertEqual((code, posted.call_count), (0, 0))
+        self.assertIn("nothing new", out)
+        self.assertEqual(saved, self.RECORD)
+
+    def test_a_scheduled_send_with_no_key_fails_and_sets_nothing(self):
+        code, _, err, posted, saved = self.run_cli("--scheduled", feed=[entry("a")], key="")
+        self.assertEqual(code, 1)
+        self.assertIn("BREVO_API_KEY", err)
+        self.assertIsNone(saved)
+
+    def test_the_hour_is_the_instance_s(self):
+        code, out, _, posted, _ = self.run_cli("--scheduled", "--now", "2027-03-23T11:00:00+00:00",
+                                               feed=[entry("b")], record=self.RECORD, config=cfg(send_hour=7))
+        self.assertEqual(posted.call_count, 0)
+        self.assertIn("before 7:00", out)
+
     def test_nothing_new_is_no_email(self):
         code, out, _, posted, saved = self.run_cli("--since", "2027-03-23T00:00:00+00:00", feed=[entry("a")])
         self.assertEqual(code, 0)
@@ -243,6 +307,10 @@ class ConfigTest(unittest.TestCase):
     def test_a_list_id_is_a_positive_whole_number(self):
         self.assertIn("list id", self.bad(lists={"board:county": "3"}))
         self.assertIn("list id", self.bad(lists={"board:county": 0}))
+
+    def test_the_send_hour_is_a_whole_hour_of_the_day(self):
+        for bad in (24, -1, 6.5, "6", True):
+            self.bad(send_hour=bad)
 
     def test_the_sender_and_postal_address_are_required(self):
         self.assertIn("sender_email", self.bad(sender_email="not an address"))

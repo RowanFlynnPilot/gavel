@@ -182,7 +182,7 @@ WPR is Instance Zero and the permanent reference deployment.
 - `python -m engine.alert_send [--dry-run [--out-dir DIR]] [--since ISO-TIME]
   [--test-list ID]` — hands the alert email to Brevo, which sends it. Only an
   instance with an `alerts` block in instance.json (`{service: "brevo",
-  sender_name, sender_email, reply_to?, postal_address, lists: {"board:KEY" |
+  sender_name, sender_email, reply_to?, postal_address, send_hour?, lists: {"board:KEY" |
   "issue:KEY": Brevo list id}}`, validated at load) does anything. Each item
   is wrapped in `{% if contact.BOARD_WAUSAU or contact.ISSUE_ROADS %}`: the
   yes-or-no fields on a subscriber's record (`alert_send.attribute`), so a
@@ -192,7 +192,13 @@ WPR is Instance Zero and the permanent reference deployment.
   records each send (time, campaign id, entry ids, names; no address): the
   next send starts at the last, an entry is never sent twice, and the first
   send needs `--since`. `--test-list` sends to one list and records nothing.
-  Any failure is an AlertSendError and exit 1. **No workflow runs it yet.**
+  Any failure is an AlertSendError and exit 1. The workflow calls it with
+  `--scheduled` after each deploy: at most one email a local day, with the
+  first run at or after `alerts.send_hour` (default 6); with no send on
+  record it writes the starting point and sends nothing, so going live never
+  mails out the weeks of entries already in the feed. The step commits and
+  pushes `data/alerts_sent.json` at once. **WPR has no `alerts` block yet, so
+  the step does nothing there.**
 - `python -m engine.audit_votes [--json] [--root DIR]` — check every transcript
   summary's `votes` against the results the chair announced with a tally
   (`engine.vote_announcements`, found by code): lists announced results a

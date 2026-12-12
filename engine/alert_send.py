@@ -55,6 +55,7 @@ from .errors import AlertSendError, ConfigError
 API = "https://api.brevo.com/v3"
 SENT_JSON = DATA_DIR / "alerts_sent.json"
 KEEP_SENDS = 120
+SEND_HOUR = 6           # a scheduled send goes out no earlier than this, local time
 E = html.escape
 
 
@@ -152,6 +153,27 @@ def load_sent(path: Path) -> dict:
         raise AlertSendError(f"cannot read the record of sends at {path}: {exc}") from None
 
 
+def not_yet(cfg: InstanceConfig, sent: dict, now: datetime) -> str | None:
+    """Why a scheduled send does not go out now, or None when it may: a
+    subscriber gets at most one email a day, and none before the morning
+    hour (`alerts.send_hour`, local time). Scheduled runs come at uneven
+    times, so the send goes with the first one at or after that hour."""
+    local = now.astimezone(ZoneInfo(cfg.timezone))
+    hour = cfg.alerts.get("send_hour", SEND_HOUR)
+    if local.hour < hour:
+        return f"it is before {hour}:00 in {cfg.timezone}"
+    for s in sent.get("sends", []):
+        if datetime.fromisoformat(s["at"]).astimezone(ZoneInfo(cfg.timezone)).date() == local.date():
+            return f"today's email already went out (campaign {s.get('campaign')})"
+    return None
+
+
+def _write(record: Path, last_sent: str, sends: list) -> None:
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps({"last_sent": last_sent, "sends": sends[-KEEP_SENDS:]}, indent=2) + "\n",
+                      encoding="utf-8")
+
+
 def main() -> int:
     utf8_console()
     ap = argparse.ArgumentParser(description="Send the alert email for what is new, through Brevo.")
@@ -159,6 +181,10 @@ def main() -> int:
     ap.add_argument("--today", help="YYYY-MM-DD the email goes out (default: today in the instance's timezone)")
     ap.add_argument("--dry-run", action="store_true", help="make no network call; say what would be sent")
     ap.add_argument("--out-dir", help="with --dry-run: write the message Brevo would get to DIR/campaign.html")
+    ap.add_argument("--scheduled", action="store_true",
+                    help="the workflow's call: at most one send a local day, none before alerts.send_hour; "
+                         "with no send on record it sets the starting point and sends nothing")
+    ap.add_argument("--now", help="ISO time to treat as now (default: the clock)")
     ap.add_argument("--test-list", type=int, metavar="ID",
                     help="send to this one Brevo list only and record nothing (staff test)")
     ap.add_argument("--feed", default=str(alerts.ALERTS_JSON))
@@ -172,11 +198,26 @@ def main() -> int:
     try:
         record = Path(args.record)
         sent = load_sent(record)
+        now = datetime.fromisoformat(args.now) if args.now else datetime.now(timezone.utc)
+        stamp = now.astimezone(timezone.utc).isoformat(timespec="seconds")
+        if args.scheduled and not args.dry_run:
+            if not os.environ.get("BREVO_API_KEY", ""):
+                raise AlertSendError("BREVO_API_KEY is not set; nothing was sent")
+            if not sent.get("last_sent"):
+                # Going live: alerts cover what is new from here on, never
+                # the weeks of entries already in the feed.
+                _write(record, stamp, [])
+                print(f"[alert_send]  no send on record: alerts start with what is new after {stamp}; no email")
+                return 0
+            wait = not_yet(cfg, sent, now)
+            if wait:
+                print(f"[alert_send]  not sending: {wait}")
+                return 0
         since = args.since or sent.get("last_sent")
         if not since:
             raise AlertSendError("no send is on record yet, so --since is required: the first send must say "
                                  "where it starts")
-        today = date.fromisoformat(args.today) if args.today else datetime.now(ZoneInfo(cfg.timezone)).date()
+        today = date.fromisoformat(args.today) if args.today else now.astimezone(ZoneInfo(cfg.timezone)).date()
         try:
             feed = json.loads(Path(args.feed).read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -210,12 +251,8 @@ def main() -> int:
         print(f"[alert_send]  Brevo campaign {campaign_id} is sending")
         if args.test_list:
             return 0
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        sends = sent.get("sends", []) + [{"at": now, "campaign": campaign_id, "ids": made["ids"],
-                                          "audience": made["audience"]}]
-        record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_text(json.dumps({"last_sent": now, "sends": sends[-KEEP_SENDS:]}, indent=2) + "\n",
-                          encoding="utf-8")
+        _write(record, stamp, sent.get("sends", []) + [{"at": stamp, "campaign": campaign_id, "ids": made["ids"],
+                                                        "audience": made["audience"]}])
         return 0
     except (AlertSendError, ConfigError) as exc:
         print(f"[alert_send]  STOPPED: {exc}", file=sys.stderr)

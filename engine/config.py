@@ -524,6 +524,9 @@ class InstanceConfig:
                 if value is not None and not (isinstance(value, str)
                                               and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value)):
                     raise ConfigError(f"instance.json: alerts.{field} must be an email address, got {value!r}")
+            hour = self.alerts.get("send_hour", 6)
+            if isinstance(hour, bool) or not isinstance(hour, int) or not 0 <= hour <= 23:
+                raise ConfigError(f"instance.json: alerts.send_hour must be a whole hour from 0 to 23, got {hour!r}")
             lists = self.alerts.get("lists")
             if not isinstance(lists, dict) or not lists:
                 raise ConfigError("instance.json: alerts.lists must map 'board:<key>' / 'issue:<key>' to list ids")
