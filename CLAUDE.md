@@ -29,6 +29,9 @@ WPR is Instance Zero and the permanent reference deployment.
   existing state, no scraping/API calls (used for parity testing)
 - `python -m engine.ingest_transcript --video-id ID --transcript FILE` —
   manually inject a pasted transcript for an agenda-only meeting
+  (`--pending DIR` prints the IDs of the transcripts in DIR that still need
+  ingesting and does nothing else; CI loops over that list, not over every
+  transcript on file)
 - `python -m engine.digest [--days N] [--out PATH] [--date YYYY-MM-DD]` —
   render the weekly newsletter PNG from data/upcoming.json, themed from
   instance.json (fonts via theme.font_files, footer accent via

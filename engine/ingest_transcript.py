@@ -64,11 +64,78 @@ def _needs_youtube_query(vid_id: str, title: str, meeting_date: str | None) -> b
     return not is_synthetic and (not meeting_date or title == vid_id)
 
 
+def _processed() -> dict:
+    """The state file's processed meetings; {} when it is missing or unreadable."""
+    try:
+        return json.loads(STATE_FILE.read_text(encoding="utf-8")).get("processed", {})
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def needs_ingest(vid_id: str, transcript: str | None, processed: dict, say=print) -> bool:
+    """False when this meeting already has a summary written from this very
+    transcript (or from a transcript, when no hash can be compared): there is
+    nothing to do and no API call to pay for. True for a meeting with no
+    summary, one written from an agenda, or one whose transcript changed."""
+    transcript_hash = None
+    if transcript and Path(transcript).exists():
+        try:
+            transcript_hash = hashlib.sha256(Path(transcript).read_bytes()).hexdigest()[:16]
+        except OSError:
+            pass
+
+    existing_summaries: list[Path] = []
+    sf = (processed.get(vid_id) or {}).get("summary_file", "")
+    if sf:
+        sj = Path(sf.replace(".md", "_summary.json"))
+        if sj.exists():
+            existing_summaries.append(sj)
+    if not existing_summaries and SUMMARIES_DIR.exists():
+        existing_summaries = list(SUMMARIES_DIR.glob(f"*{vid_id.lower()}*_summary.json"))
+
+    for sp in existing_summaries:
+        try:
+            s = json.loads(sp.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        stored_hash = s.get("_transcript_hash")
+        # Anything not explicitly agenda-based counts as transcript-based
+        # (older summaries predate the _source tag) — EXCEPT bb_ entries,
+        # whose untagged BoardBook agenda summaries are agenda-based until
+        # explicitly upgraded to "transcript".
+        if vid_id.startswith("bb_"):
+            is_agenda = s.get("_source") != "transcript"
+        else:
+            is_agenda = s.get("_source") in ("agenda", "agenda_with_votes")
+        if not is_agenda:
+            if transcript_hash and stored_hash and transcript_hash == stored_hash:
+                say(f"[skip] {vid_id} already summarized (transcript unchanged, saves API call)")
+                return False
+            if transcript_hash and stored_hash and transcript_hash != stored_hash:
+                say(f"[update] {vid_id} transcript changed — re-summarizing")
+                return True
+            say(f"[skip] {vid_id} already has a transcript-based summary ({sp.name})")
+            say("       Use --force to re-summarize.")
+            return False
+    return True
+
+
+def pending(directory: Path, forced: set[str]) -> list[str]:
+    """The IDs of the transcripts in `directory` that need ingesting, in name
+    order: what the workflow loops over, so a run with nothing new starts no
+    process per transcript on file."""
+    processed = _processed()
+    return [f.stem for f in sorted(directory.glob("*.txt"))
+            if f.stem in forced or needs_ingest(f.stem, str(f), processed, say=lambda *_: None)]
+
+
 def main() -> None:
     setup_logging()
     parser = argparse.ArgumentParser(
         description="Re-summarize an agenda-only meeting from a pasted transcript.")
-    parser.add_argument("--video-id", required=True,
+    parser.add_argument("--pending", metavar="DIR",
+                        help="print the IDs of the transcripts in DIR that need ingesting, and do nothing else")
+    parser.add_argument("--video-id",
                         help="YouTube video ID or synthetic ID (bb_719203, kw_<guid>)")
     parser.add_argument("--transcript", default=None,
                         help="Path to a text file containing the transcript")
@@ -83,65 +150,24 @@ def main() -> None:
     parser.add_argument("--date", default=None, metavar="YYYY-MM-DD",
                         help="Force the meeting date (overrides yt-dlp upload_date)")
     args = parser.parse_args()
+    forced = {i.strip() for i in os.environ.get("RESUMMARIZE_IDS", "").split(",") if i.strip()}
+    if args.pending:
+        print("\n".join(pending(Path(args.pending), forced)))
+        return
+    if not args.video_id:
+        parser.error("--video-id is required (or --pending DIR)")
 
     cfg = load_instance()
     vid_id = args.video_id
     # The workflow's "resummarize" input names meetings to redo even though
     # their transcript hasn't changed (a prompt or limit fix; engine.audit_votes
     # lists the ones that need it).
-    if vid_id in {i.strip() for i in os.environ.get("RESUMMARIZE_IDS", "").split(",") if i.strip()}:
+    if vid_id in forced:
         print(f"[force] {vid_id} is in RESUMMARIZE_IDS")
         args.force = True
 
-    # ── Skip-guard: resolve existing summary via state, compare hashes ───────
-    transcript_hash = None
-    if args.transcript and Path(args.transcript).exists():
-        try:
-            transcript_hash = hashlib.sha256(
-                Path(args.transcript).read_bytes()).hexdigest()[:16]
-        except OSError:
-            pass
-
-    existing_summaries: list[Path] = []
-    if STATE_FILE.exists():
-        try:
-            _info = json.loads(STATE_FILE.read_text(encoding="utf-8")) \
-                        .get("processed", {}).get(vid_id, {})
-            sf = _info.get("summary_file", "")
-            if sf:
-                sj = Path(sf.replace(".md", "_summary.json"))
-                if sj.exists():
-                    existing_summaries.append(sj)
-        except (json.JSONDecodeError, OSError):
-            pass
-    if not existing_summaries and SUMMARIES_DIR.exists():
-        existing_summaries = list(SUMMARIES_DIR.glob(f"*{vid_id.lower()}*_summary.json"))
-
-    if existing_summaries and not args.force:
-        for sp in existing_summaries:
-            try:
-                s = json.loads(sp.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
-                continue
-            stored_hash = s.get("_transcript_hash")
-            # Anything not explicitly agenda-based counts as transcript-based
-            # (older summaries predate the _source tag) — EXCEPT bb_ entries,
-            # whose untagged BoardBook agenda summaries are agenda-based until
-            # explicitly upgraded to "transcript".
-            if vid_id.startswith("bb_"):
-                is_agenda = s.get("_source") != "transcript"
-            else:
-                is_agenda = s.get("_source") in ("agenda", "agenda_with_votes")
-            if not is_agenda:
-                if transcript_hash and stored_hash and transcript_hash == stored_hash:
-                    print(f"[skip] {vid_id} already summarized (transcript unchanged, saves API call)")
-                    return
-                if transcript_hash and stored_hash and transcript_hash != stored_hash:
-                    print(f"[update] {vid_id} transcript changed — re-summarizing")
-                    break
-                print(f"[skip] {vid_id} already has a transcript-based summary ({sp.name})")
-                print("       Use --force to re-summarize.")
-                return
+    if not args.force and not needs_ingest(vid_id, args.transcript, _processed()):
+        return
 
     # ── Read transcript ──────────────────────────────────────────────────────
     if args.stdin:
