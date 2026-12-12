@@ -243,6 +243,14 @@ WPR is Instance Zero and the permanent reference deployment.
   `source_health.json` (per board and job: "meetings", "upcoming"; an entry
   exists only while failing). CI keeps one self-closing "📡 A board's site is
   not answering the tracker" issue.
+- `python -m engine.unread [--print-count] [--markdown FILE]` — meetings
+  skipped because their agenda yielded no text, from `unread_agendas.json`
+  (repo root, committed by CI; the pipeline notes each skip the first time). A
+  meeting whose date has come and that is still unread after `UNREAD_HOURS`
+  (24) is listed; it leaves when processed, added to `instance.skip_ids`, or
+  60 days past its date. CI keeps one self-closing "📄 Meetings skipped: an
+  agenda the tracker could not read" issue. Several from one board usually
+  means the place its agendas are read from changed.
 - `python -m engine.account [--print-status] [--markdown FILE]` — whether the
   Anthropic account is refusing calls. `engine.claude` raises
   ClaudeAccountError when the API says the credit is gone (400, "credit
@@ -427,6 +435,7 @@ engine/
 ├── decisions.py         decisions a summary states with no vote listed for them
 ├── watchdog.py          skipped_videos.json first-seen tracking → stale list
 ├── health.py            source_health.json: which boards' sites stopped answering
+├── unread.py            unread_agendas.json: meetings skipped for an unreadable agenda
 ├── account.py           data/claude_account.json: is Claude refusing calls (credit, key)
 ├── portal_cache.py      CachedPortal + look_back for boards fetched residentially
 ├── fetch_portals.py     residential fetcher that fills portal_cache/

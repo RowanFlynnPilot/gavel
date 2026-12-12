@@ -111,6 +111,8 @@ class PipelineTestCase(unittest.TestCase):
                               return_value={"overview": "from agenda", "_source": "agenda"}),
         ]
         self.save, _, self.from_minutes, self.from_agenda = [p.start() for p in patches]
+        patches.append(mock.patch.object(pipeline.unread, "note"))      # never the repo's own list
+        self.unread = patches[-1].start()
         for p in patches:
             self.addCleanup(p.stop)
 
@@ -152,6 +154,8 @@ class ProcessTest(PipelineTestCase):
         self.use(FakeAdapter(agenda=None, minutes=None))
         self.assertFalse(pipeline.process_portal_meeting(self.cfg, "district", self.M, self.state))
         self.assertEqual(self.state["processed"], {})
+        self.unread.assert_called_once_with("dg_77", "Regular Board Meeting - 2026-12-01", "district",
+                                            "2026-12-01", URL)
 
 
 class LookBackTest(PipelineTestCase):

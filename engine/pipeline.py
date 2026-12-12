@@ -29,7 +29,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from . import publish as publish_mod
-from . import health, portal_votes, summarize, upcoming, watchdog
+from . import health, portal_votes, summarize, unread, upcoming, watchdog
 from .adapters import boardbook as bb_adapter
 from .adapters import for_jurisdiction, get_adapter, youtube
 from .portal_cache import MINUTES_WINDOW_DAYS as PORTAL_CACHE_MINUTES_WINDOW_DAYS
@@ -279,6 +279,7 @@ def process_municode_meeting(cfg: InstanceConfig, source_key: str, m: dict,
         agenda_text = municode.fetch_agenda_text(jur.agendas, m["guid"])
         if not agenda_text:
             print(f"  [warn]  No agenda text available — skipping {title}")
+            unread.note(video_id, title, source_key, m["date"], m["detail_url"])
             return False
         print(f"  [claude]  Summarizing from agenda ({len(agenda_text):,} chars)...")
         summary = summarize.summarize_from_agenda(
@@ -365,6 +366,7 @@ def process_portal_meeting(cfg: InstanceConfig, source_key: str, m: dict,
     if not agenda_text:
         # Not marked processed: the agenda may be posted later, and the next run tries again.
         print(f"  [skip]  No agenda text: {title}")
+        unread.note(meeting_id, title, source_key, m["date"], m["url"])
         return False
 
     civic_data = None

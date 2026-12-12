@@ -266,6 +266,7 @@ jobs:
           git config --local user.name "GitHub Action"
           git add -f processed_meetings.json injected_meetings.json || true
           git add -f skipped_videos.json 2>/dev/null || true
+          git add -f unread_agendas.json 2>/dev/null || true
           git add -f source_health.json 2>/dev/null || true
           git add -f corrections.json 2>/dev/null || true
           git add -f assets/rosters.json 2>/dev/null || true
@@ -526,6 +527,33 @@ jobs:
             gh issue close "$EXISTING" --comment "Every board's site is answering again. Auto-closing."
           else
             echo "Every board's site answered."
+          fi
+
+      - name: Maintain unread-agenda issue
+        # A meeting whose agenda yields no text is skipped and tried again
+        # next run, and the run stays green. engine.unread notes each one;
+        # a meeting whose date has come and that is still unread after
+        # UNREAD_HOURS (24) gets one issue, which closes itself when nothing
+        # is waiting. Several from one board usually means its adapter broke.
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          COUNT=$(python -m engine.unread --print-count --markdown unread_body.md)
+          EXISTING=$(gh issue list --state open --search "agenda the tracker could not read in:title" --json number --jq '.[0].number // empty')
+          if [ "$COUNT" -gt 0 ]; then
+            TITLE="📄 Meetings skipped: an agenda the tracker could not read (${COUNT}, checked $(date +%Y-%m-%d))"
+            if [ -n "$EXISTING" ]; then
+              gh issue edit "$EXISTING" --title "$TITLE" --body-file unread_body.md
+              echo "Updated unread-agenda issue #$EXISTING"
+            else
+              gh issue create --title "$TITLE" --body-file unread_body.md
+              echo "Opened unread-agenda issue"
+            fi
+          elif [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --comment "Every meeting the tracker found has been read. Auto-closing."
+          else
+            echo "No unread agendas."
           fi
 
       - name: Surface pipeline failures

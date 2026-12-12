@@ -43,7 +43,7 @@ GAVEL = Path(__file__).resolve().parent.parent
 # This repo's own state, data and paperwork: never copied.
 SKIP = (
     "processed_meetings.json", "injected_meetings.json", "corrections.json",
-    "skipped_videos.json", "data/", "summaries/", "transcripts/",
+    "skipped_videos.json", "unread_agendas.json", "data/", "summaries/", "transcripts/",
     "frontend/public/meetings/", "frontend/public/sitemap.xml", "frontend/public/robots.txt",
     "SOAK.md", "RESHAPE.md", ".claude/", ".github/workflows/", "instance.json", "README.md",
 )
