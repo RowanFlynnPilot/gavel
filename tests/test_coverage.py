@@ -182,3 +182,30 @@ class CoverageTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SameBodyTest(unittest.TestCase):
+    """A card and a schedule or agenda name that word one body differently."""
+
+    def setUp(self):
+        from engine.config import InstanceConfig
+        from helpers import raw_instance
+        raw = raw_instance()
+        raw["jurisdictions"][0]["name"] = "City of Riverton"
+        self.jur = InstanceConfig(raw, Path("instance.json")).jurisdictions[0]
+
+    def same(self, a: str, b: str) -> bool:
+        return coverage._covers(a, b, self.jur)
+
+    def test_the_words_every_body_shares_are_set_aside(self):
+        self.assertTrue(self.same("Common Council Meeting", "City Council Meeting"))
+        self.assertTrue(self.same("Water Works Commission Meeting", "Water Works"))
+        self.assertTrue(self.same("Community Life & Public Safety Committee", "Community Life & Public Safety"))
+
+    def test_a_plural_is_the_same_body(self):
+        self.assertTrue(self.same("Environmental Resources Committee", "Riverton Environmental Resource Committee Meeting"))
+
+    def test_another_body_is_never_matched(self):
+        self.assertFalse(self.same("Finance and HR Committee", "Finance Committee Meeting"))
+        self.assertFalse(self.same("Parks & Recreation Committee", "Parks Committee"))
+        self.assertFalse(self.same("Committee Meeting", "Commission Meeting"))

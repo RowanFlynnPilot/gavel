@@ -48,6 +48,7 @@ from pathlib import Path
 from .adapters.rule_schedule import listed_days, months_between, name_tokens, nth_weekday
 from .config import InstanceConfig, Jurisdiction, load_instance, utf8_console
 from .overdue import _CLOSED, _upgrade_path
+from .portal_votes import body_words
 from .previews import _AGENDA_TEXT, load_seen
 from .publish import _is_synthetic
 from .report import load_records
@@ -87,9 +88,23 @@ def scheduled(jur: Jurisdiction, start: date, end: date) -> list[dict]:
     return [out[k] for k in sorted(out)]
 
 
-def _covers(name: str, title: str) -> bool:
+def _body(name: str, jur: Jurisdiction) -> frozenset[str]:
+    """The words that name a body, plural or not: the county's "Environmental
+    Resources Committee" is the recording's "Environmental Resource Committee"."""
+    return frozenset(w[:-1] if len(w) > 4 and w.endswith("s") else w for w in body_words(name, jur))
+
+
+def _covers(name: str, title: str, jur: Jurisdiction) -> bool:
+    """True when `title` has every word of `name`, or the two name the same
+    body once the words every body shares are set aside ("Common Council
+    Meeting" and "City Council Meeting"; "Water Works Commission Meeting" and
+    "Water Works"). Words are not guessed at: "Parks Committee" is not
+    "Parks & Recreation Committee", and "HR" is not "Human Resources"."""
     want = name_tokens(name)
-    return bool(want) and want <= name_tokens(title)
+    if want and want <= name_tokens(title):
+        return True
+    a, b = _body(name, jur), _body(title, jur)
+    return bool(a) and a == b
 
 
 def _agenda_before(jur: Jurisdiction, day: date, name: str, seen: list[dict], since: date | None,
@@ -99,7 +114,7 @@ def _agenda_before(jur: Jurisdiction, day: date, name: str, seen: list[dict], si
     if card and _is_synthetic(card["id"]) and card["processed"] and card["processed"] <= day:
         return "yes"                    # the card was made from the agenda, before the meeting
     same_day = [s for s in seen if s["date"] == day.isoformat() and s["seen"][:10] <= s["date"]]
-    if any(_covers(s["name"], name) or _covers(name, s["name"]) for s in same_day):
+    if any(_covers(s["name"], name, jur) or _covers(name, s["name"], jur) for s in same_day):
         return "yes"
     if len(same_day) == 1 and only_one_that_day:
         return "yes"
@@ -139,7 +154,7 @@ def _board(jur: Jurisdiction, cards: list[dict], seen: list[dict], since: date |
     look = []
     for r in regular:
         hit = next((row for row in rows if row["date"] == r["day"].isoformat()
-                    and row["id"] not in matched and _covers(r["name"], row["name"])), None)
+                    and row["id"] not in matched and _covers(r["name"], row["name"], jur)), None)
         if hit:
             hit["regular"] = True
             matched.add(hit["id"])
