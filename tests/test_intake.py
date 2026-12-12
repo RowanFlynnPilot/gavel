@@ -138,5 +138,25 @@ class RegistrationTest(unittest.TestCase):
             self._config(fetch_from="residential")
 
 
+class SharedNamingTest(unittest.TestCase):
+    """townweb.meeting_name and merge_rules, which heygov and intake also use."""
+
+    def test_a_title_that_names_the_body_in_other_words_is_not_doubled(self):
+        from engine.adapters.townweb import meeting_name
+        self.assertEqual(meeting_name("Planning Commission", "Plan Commission"), "Planning Commission")
+        self.assertEqual(meeting_name("Public Hearing", "Plan Commission"), "Plan Commission: Public Hearing")
+        self.assertEqual(meeting_name("Special Town Meeting", "Town Board"), "Town Board: Special Town Meeting")
+
+    def test_a_posted_meeting_with_no_time_takes_its_own_rules_time_and_no_other(self):
+        from engine.adapters.townweb import merge_rules
+        cfg = {"portal": PORTAL, "fallback_rules": [{"name": "Town Board Meeting", "weekday": 0, "nth": 2, "time": "7:00 PM"}]}
+        posted = [{"date": "2026-12-14", "time": "", "name": "Town Board Meeting", "url": "u", "source": "t"},
+                  {"date": "2026-12-14", "time": "", "name": "Budget Hearing and Town Board Meeting", "url": "u", "source": "t"}]
+        with mock.patch("engine.adapters.rule_schedule.date", _Today), mock.patch("builtins.print"):
+            out = merge_rules(posted, [], cfg, "t", 10)
+        self.assertEqual([(m["name"], m["time"]) for m in out],
+                         [("Budget Hearing and Town Board Meeting", ""), ("Town Board Meeting", "7:00 PM")])
+
+
 if __name__ == "__main__":
     unittest.main()

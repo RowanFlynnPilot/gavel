@@ -63,12 +63,18 @@ def _squash(s: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", (s or "").lower().replace("&", " and ")))
 
 
+def _stems(s: str) -> str:
+    """_squash with each word's "-ning" / "-ing" taken off, so "Planning
+    Commission" is seen to name the Plan Commission."""
+    return " ".join(re.sub(r"(?:n?ing)$", "", w) if len(w) > 5 else w for w in _squash(s).split())
+
+
 def meeting_name(title: str, body: str) -> str:
     """What a meeting is called: its title, with its body in front when the
     title alone doesn't say whose meeting it is ("Public Hearing" filed under
     Plan Commission -> "Plan Commission: Public Hearing")."""
     title, body = " ".join((title or "").split()), " ".join((body or "").split())
-    if not body or _squash(body) in _squash(title):
+    if not body or _squash(body) in _squash(title) or _stems(body) in _stems(title):
         return title or body
     return f"{body}: {title}" if title else body
 
@@ -140,13 +146,18 @@ def merge_rules(posted: list[dict], cancelled: list[dict], agendas_cfg: dict,
     board hasn't posted yet, sorted by date then time (the BoardBook merge).
     A projection is dropped when a posted meeting on its date covers it, and
     also when a cancelled one does: a cancelled regular meeting must not come
-    back as its own projection."""
+    back as its own projection. A posted meeting whose listing gives no start
+    time takes the time of the rule for that day with the same name (a
+    hearing or special meeting on a regular night keeps no time: it isn't guessed)."""
     results = {(m["date"], m["name"][:30]): m for m in posted}
     rules = agendas_cfg.get("fallback_rules") or []
     known = posted + cancelled
     added = 0
     for entry in project(rules, jurisdiction_key, days_ahead, default_url=agendas_cfg["portal"]):
         key = (entry["date"], entry["name"][:30])
+        for m in posted:
+            if not m["time"] and m["date"] == entry["date"] and _squash(m["name"]) == _squash(entry["name"]):
+                m["time"] = entry["time"]
         if key not in results and not covered_by_posted(entry, known):
             results[key] = entry
             added += 1
