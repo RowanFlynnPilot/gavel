@@ -485,6 +485,37 @@ class InstanceConfig:
             raise ConfigError(f"instance.json: duplicate jurisdiction keys in {keys}")
         self.by_key: dict[str, Jurisdiction] = {j.key: j for j in self.jurisdictions}
 
+        # Optional: the email service the alert email is handed to
+        # (engine.alert_send). `lists` maps what a subscriber can tick
+        # ("board:<key>", "issue:<key>") to the id of that service's list of
+        # the people who ticked it. No key or address of a subscriber belongs
+        # here: the service's key is a repo secret.
+        self.alerts: dict = raw.get("alerts", {})
+        if not isinstance(self.alerts, dict):
+            raise ConfigError("instance.json: 'alerts' must be an object")
+        if self.alerts:
+            if self.alerts.get("service") != "brevo":
+                raise ConfigError(f"instance.json: alerts.service must be 'brevo', got {self.alerts.get('service')!r}")
+            for field in ("sender_name", "postal_address"):
+                if not isinstance(self.alerts.get(field), str) or not self.alerts[field].strip():
+                    raise ConfigError(f"instance.json: alerts.{field} must be a non-empty string")
+            for field in ("sender_email", "reply_to"):
+                value = self.alerts.get(field, "" if field == "sender_email" else None)
+                if value is not None and not (isinstance(value, str)
+                                              and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value)):
+                    raise ConfigError(f"instance.json: alerts.{field} must be an email address, got {value!r}")
+            lists = self.alerts.get("lists")
+            if not isinstance(lists, dict) or not lists:
+                raise ConfigError("instance.json: alerts.lists must map 'board:<key>' / 'issue:<key>' to list ids")
+            known = {f"board:{k}" for k in keys} | {f"issue:{k}" for k in issue_keys}
+            for name, list_id in lists.items():
+                if name not in known:
+                    raise ConfigError(f"instance.json: alerts.lists has {name!r}, which is not a board or an "
+                                      "issue in this file")
+                if isinstance(list_id, bool) or not isinstance(list_id, int) or list_id < 1:
+                    raise ConfigError(f"instance.json: alerts.lists[{name!r}] must be a list id (a positive "
+                                      f"whole number), got {list_id!r}")
+
     @property
     def hidden_keys(self) -> frozenset[str]:
         """Jurisdictions tracked but not published to readers."""

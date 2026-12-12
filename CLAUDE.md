@@ -176,6 +176,20 @@ WPR is Instance Zero and the permanent reference deployment.
   service's show/hide marks go around each item, keyed by `follows(entry)`
   ("board:wausau", "issue:public_safety"), which is also the send's
   audience. Agendas of meetings already held are left out. No API calls.
+- `python -m engine.alert_send [--dry-run [--out-dir DIR]] [--since ISO-TIME]
+  [--test-list ID]` — hands the alert email to Brevo, which sends it. Only an
+  instance with an `alerts` block in instance.json (`{service: "brevo",
+  sender_name, sender_email, reply_to?, postal_address, lists: {"board:KEY" |
+  "issue:KEY": Brevo list id}}`, validated at load) does anything. Each item
+  is wrapped in `{% if contact.BOARD_WAUSAU or contact.ISSUE_ROADS %}`: the
+  yes-or-no fields on a subscriber's record (`alert_send.attribute`), so a
+  person sees only what they ticked; the message goes to the lists of what
+  its items match. The key is the `BREVO_API_KEY` secret, to be limited in
+  Brevo to email campaigns with no access to contacts. `data/alerts_sent.json`
+  records each send (time, campaign id, entry ids, names; no address): the
+  next send starts at the last, an entry is never sent twice, and the first
+  send needs `--since`. `--test-list` sends to one list and records nothing.
+  Any failure is an AlertSendError and exit 1. **No workflow runs it yet.**
 - `python -m engine.audit_votes [--json] [--root DIR]` — check every transcript
   summary's `votes` against the results the chair announced with a tally
   (`engine.vote_announcements`, found by code): lists announced results a
@@ -390,6 +404,7 @@ engine/
 ├── baseline.py          a closed period's report and coverage, frozen once
 ├── alerts.py            data/alerts.json: what is new enough to tell a subscriber
 ├── alert_mail.py        the alert email in pieces, for an email service to send
+├── alert_send.py        the alert email handed to Brevo; data/alerts_sent.json
 ├── portal_votes.py      each member's vote from the portal, for recorded meetings
 ├── tipsheet.py          weekly reporter tip sheet (no API calls)
 ├── decisions.py         decisions a summary states with no vote listed for them

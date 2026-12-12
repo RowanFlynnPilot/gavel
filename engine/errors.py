@@ -69,3 +69,9 @@ class TruncatedResponseError(Exception):
 class UnknownModelPricingError(Exception):
     """An Anthropic call used a model with no pricing entry in costs.py —
     the cost ledger would silently under-report, so refuse to proceed."""
+
+
+class AlertSendError(Exception):
+    """The alert email could not be handed to the email service, or should
+    not be (no starting point, an unreadable record of sends, content the
+    service would misread). Nothing was sent unless the message says so."""
