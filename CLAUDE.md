@@ -415,6 +415,7 @@ engine/
     ├── boardbook.py     org-page scrape, agenda scrape, recording matcher
     ├── agendacenter.py  CivicPlus AgendaCenter scrape (Weston-style)
     ├── municode.py      Municode Meetings hub (Kronenwetter-style)
+    ├── intake.py        agendas and minutes a person saves into a repo folder
     └── rule_schedule.py nth-weekday recurring meeting projection;
                          covered_by_posted (rule/posted dedupe); a board's
                          published schedule (`dates`)
@@ -438,7 +439,7 @@ per jurisdiction:
   matched to two copies and one whose edited upload never comes still gets
   its recording.
 - `agendas`: `{adapter: civicclerk|legistar|primegov|boardbook|agendacenter|municode|
-  rule_schedule, ...adapter-specific fields, days_ahead?, fallback_rules?}`.
+  rule_schedule|intake, ...adapter-specific fields, days_ahead?, fallback_rules?}`.
   `rules` / `fallback_rules` entries are `{name, weekday 0-6 (0=Monday), nth
   1-5, time, url?}`, validated at load. A BoardBook fallback projection is
   dropped when a posted meeting on the same date covers it under different
@@ -468,6 +469,19 @@ per jurisdiction:
   name, e.g. `sanjose`, `cityofoviedo`) read a meeting's agenda from its portal
   page, its doc_url (`PORTAL_ADAPTERS`); civicclerk and legistar also give
   structured items with recorded votes (`VOTE_ADAPTERS`).
+  `intake` (`folder`, `portal`) is for a board whose site stops automated
+  readers with a bot challenge, which the tracker does not work around (City
+  of Schofield). A person saves each agenda and each set of minutes into
+  `folder` (`intake/<key>/`, in the instance's repo), named `YYYY-MM-DD
+  [6pm|6.30pm] Meeting Name agenda.pdf` or `... minutes.pdf` (.pdf, .docx or
+  .txt). It is a portal-first board like the others: an agenda saved ahead
+  shows under Upcoming with a preview, the meeting is summarized from the
+  agenda, and again from the minutes once saved under the same date and
+  name. A file whose name doesn't fit raises AdapterStructureError naming
+  it; a scan with no text reads as nothing (save a .txt). Readers' links go
+  to `portal`, the board's own page. `scripts/refresh-transcripts.ps1`
+  commits whatever is in `intake/`. Instructions for the person are in the
+  folder's README.md.
 - `committee_map`: substring (lowercased, "and"→"&" normalized) → display
   name for badges
 - `title_strip_patterns`: regexes removed from display titles (the source

@@ -1,0 +1,27 @@
+{
+  "key": "schofield",
+  "name": "City of Schofield",
+  "filter_label": "Schofield",
+  "short": "CITY",
+  "start_date": "2026-12-01",
+  "accent": "#2F5D8A",
+  "monogram": "SC",
+  "doc_host": "www.schofieldwi.gov",
+  "video": null,
+  "agendas": {
+    "adapter": "intake",
+    "folder": "intake/schofield",
+    "portal": "https://www.schofieldwi.gov/meetings",
+    "minutes_upgrade_window_days": 120,
+    "days_ahead": 45
+  },
+  "title_strip_patterns": [],
+  "committee_map": {
+    "common council": "Common Council",
+    "city council": "City Council",
+    "plan commission": "Plan Commission",
+    "board of review": "Board of Review"
+  },
+  "calendar_url": "https://www.schofieldwi.gov/meetings",
+  "expected_lag_days": 45
+}

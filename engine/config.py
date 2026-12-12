@@ -27,19 +27,20 @@ logger = logging.getLogger(__name__)
 # ── Adapter registry names (modules live in engine/adapters/) ─────────────────
 VIDEO_ADAPTERS = {"youtube"}
 AGENDA_ADAPTERS = {"civicclerk", "legistar", "primegov", "boardbook", "agendacenter", "municode", "rule_schedule",
-                   "diligent", "iqm2", "revize", "townweb", "heygov"}
+                   "diligent", "iqm2", "revize", "townweb", "heygov", "intake"}
 # Agenda adapters that read a meeting's agenda from its portal page (fetch_agenda_text(agendas_cfg, doc_url)).
-PORTAL_ADAPTERS = {"civicclerk", "legistar", "primegov", "diligent", "iqm2", "revize", "townweb", "heygov"}
+PORTAL_ADAPTERS = {"civicclerk", "legistar", "primegov", "diligent", "iqm2", "revize", "townweb", "heygov",
+                   "intake"}
 # Of those, the ones whose API also gives structured items with recorded votes (fetch_meeting_data).
 VOTE_ADAPTERS = {"civicclerk", "legistar"}
 # Portal adapters that can also read a meeting's posted minutes
 # (fetch_minutes_text(agendas_cfg, doc_url) -> text, or None until they're posted).
 # A portal-first meeting here is summarized again from the minutes when they appear.
-MINUTES_ADAPTERS = {"diligent", "iqm2", "revize", "townweb", "heygov"}
+MINUTES_ADAPTERS = {"diligent", "iqm2", "revize", "townweb", "heygov", "intake"}
 # ID prefix of a portal-first meeting: "<prefix>_<digits>". Digits only, so an
 # ID can't be mistaken for a YouTube video ID.
 PORTAL_PREFIX = {"civicclerk": "cc", "legistar": "lg", "primegov": "pg", "diligent": "dg",
-                 "iqm2": "iq", "revize": "rv", "townweb": "tw", "heygov": "hg"}
+                 "iqm2": "iq", "revize": "rv", "townweb": "tw", "heygov": "hg", "intake": "in"}
 
 # ── Anthropic client (two-tier model strategy, env-overridable) ───────────────
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6")
@@ -286,6 +287,15 @@ class Jurisdiction:
         elif adapter in ("diligent", "iqm2", "townweb"):
             _require(self.agendas, "base", f"{ctx}.agendas")
             _require(self.agendas, "portal", f"{ctx}.agendas")
+        elif adapter == "intake":
+            _require(self.agendas, "portal", f"{ctx}.agendas")
+            folder = _require(self.agendas, "folder", f"{ctx}.agendas")
+            parts = str(folder).replace("\\", "/").split("/")
+            if not isinstance(folder, str) or folder.startswith("/") or ":" in folder or ".." in parts:
+                raise ConfigError(f"{ctx}.agendas.folder must be a folder inside the repo, like "
+                                  f"\"intake/{self.key}\"; got {folder!r}")
+            if self.agendas.get("fetch_from"):
+                raise ConfigError(f"{ctx}.agendas: an intake folder is read from the repo; it takes no fetch_from")
         elif adapter == "heygov":
             _require(self.agendas, "site", f"{ctx}.agendas")
             _require(self.agendas, "portal", f"{ctx}.agendas")

@@ -162,15 +162,21 @@ Invoke-Logged "git add transcripts/" | Out-Null
 if (Test-Path (Join-Path $ProjectRoot "portal_cache")) {
     Invoke-Logged "git add portal_cache/" | Out-Null
 }
-$staged = @(git diff --cached --name-only -- transcripts/ portal_cache/)
+# Agendas and minutes a person saved for a board the tracker cannot read
+# (agendas.adapter "intake"): whatever is in intake/ goes up with the rest.
+if (Test-Path (Join-Path $ProjectRoot "intake")) {
+    Invoke-Logged "git add intake/" | Out-Null
+}
+$staged = @(git diff --cached --name-only -- transcripts/ portal_cache/ intake/)
 if ($staged.Count -eq 0) {
-    Write-Log "[done] Nothing new under transcripts/ or portal_cache/."
+    Write-Log "[done] Nothing new under transcripts/, portal_cache/ or intake/."
     if (-not $NoPush -and (Start-PipelineRun) -ne 0) { $exitCode = 1 }
     exit $exitCode
 }
 $txt = @($staged | Where-Object { $_ -like "transcripts/*.txt" })
 $portal = @($staged | Where-Object { $_ -like "portal_cache/*" })
-Write-Log "[ok] $($staged.Count) changed file(s): $($txt.Count) transcript(s), $($portal.Count) portal file(s)"
+$intake = @($staged | Where-Object { $_ -like "intake/*" })
+Write-Log "[ok] $($staged.Count) changed file(s): $($txt.Count) transcript(s), $($portal.Count) portal file(s), $($intake.Count) saved document(s)"
 $staged | ForEach-Object { Write-Log "       $_" }
 
 if ($NoPush) {
@@ -182,6 +188,8 @@ $MsgFile = Join-Path $LogDir ".commit-msg"
 if ($txt.Count -gt 0) {
     $names = ($txt | ForEach-Object { Split-Path $_ -Leaf }) -join "`n"
     $msg = "chore: fetch transcripts for $($txt.Count) stuck meeting(s) [skip ci]`n`n$names"
+} elseif ($intake.Count -gt 0) {
+    $msg = "chore: add $($intake.Count) saved agenda or minutes file(s) [skip ci]"
 } elseif ($portal.Count -eq $staged.Count) {
     $msg = "chore: update portal documents [skip ci]"
 } else {

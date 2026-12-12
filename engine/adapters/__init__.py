@@ -44,6 +44,7 @@ _ADAPTER_MODULES = {
     "revize": "engine.adapters.revize",
     "townweb": "engine.adapters.townweb",
     "heygov": "engine.adapters.heygov",
+    "intake": "engine.adapters.intake",
 }
 
 

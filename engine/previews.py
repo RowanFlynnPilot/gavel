@@ -146,6 +146,7 @@ _AGENDA_TEXT = {
     "revize": _portal_text("revize"),
     "townweb": _portal_text("townweb"),
     "heygov": _portal_text("heygov"),
+    "intake": _portal_text("intake"),
 }
 
 
