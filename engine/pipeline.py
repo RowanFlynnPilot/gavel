@@ -35,9 +35,10 @@ from .adapters import for_jurisdiction, get_adapter, youtube
 from .portal_cache import MINUTES_WINDOW_DAYS as PORTAL_CACHE_MINUTES_WINDOW_DAYS
 from .portal_cache import look_back
 from .config import (AGENDA_RETRY_DAYS, MINUTES_ADAPTERS, PORTAL_ADAPTERS, PORTAL_PREFIX, RUN_REPORT,
+                     UNRECORDED_PREFIX,
                      STALE_VIDEO_HOURS, VOTE_ADAPTERS, InstanceConfig,
                      load_instance, setup_logging)
-from .errors import AdapterStructureError, TranscriptAuthError
+from .errors import AdapterStructureError, TranscriptAuthError, UpstreamUnavailableError
 from .output import save_summary
 from .state import (clear_injected, load_state, mark_processed,
                     prune_orphan_summaries, save_state)
@@ -499,6 +500,96 @@ def upgrade_portal_from_minutes(cfg: InstanceConfig, source_key: str,
     return upgraded
 
 
+# ── Bodies a recorded board never records (agendacenter `unrecorded`) ────────
+
+def _unrecorded(cfg: InstanceConfig, sources: list[str]) -> list[str]:
+    return [k for k in sources if cfg.by_key[k].agendas_adapter == "agendacenter"
+            and cfg.by_key[k].agendas.get("unrecorded")]
+
+
+def fetch_unrecorded_new(cfg: InstanceConfig, source_key: str, state: dict,
+                         days: int, dry_run: bool = False) -> int:
+    """Meetings of the bodies named in agendas.unrecorded, made from what the
+    village posts: the minutes when they are already up, else the agenda."""
+    from .adapters import agendacenter
+    from .pdftext import fetch_pdf_text
+
+    jur = cfg.jurisdiction(source_key)
+    since = date.today() - timedelta(days=days)
+    print(f"[fetch]  Checking {jur.name}'s unrecorded bodies since {since}...")
+    count = 0
+    for m in agendacenter.list_unrecorded(jur.agendas, since):
+        meeting_id = f"{UNRECORDED_PREFIX}_{m['id']}"
+        if meeting_id in state.get("processed", {}) or meeting_id in cfg.skip_ids:
+            continue
+        title = f"{m['name']} - {m['date']}"
+        d = m["date"].replace("-", "")
+        print(f"  [new]  New meeting: {title}")
+        if dry_run:
+            continue
+        common = dict(org_label=jur.name, region=cfg.region, issues=cfg.issues,
+                      jurisdiction=source_key, meeting_id=meeting_id)
+        minutes = agendacenter.minutes_text(jur.agendas, m["id"])
+        if minutes:
+            print(f"  [claude]  Summarizing from minutes ({len(minutes):,} chars)...")
+            summary = summarize.summarize_from_minutes(minutes, title, m["url"], officials=jur.officials,
+                                                       meeting_date=d, **common)
+        else:
+            agenda = fetch_pdf_text(m["url"], timeout=30)
+            if not agenda:
+                print(f"  [skip]  No agenda text: {title}")
+                unread.note(meeting_id, title, source_key, m["date"], m["url"])
+                continue
+            print(f"  [claude]  Summarizing from agenda ({len(agenda):,} chars)...")
+            summary = summarize.summarize_from_agenda(agenda, title, m["url"], **common)
+        path = save_summary(title, m["url"], source_key, jur.name, summary, doc_url=m["url"], video_id=meeting_id)
+        mark_processed(state, meeting_id, title, source_key, path, doc_url=m["url"],
+                       upload_date=d, meeting_date=d)
+        save_state(state)
+        print(f"  [ok]  Saved: {path}")
+        count += 1
+    return count
+
+
+def upgrade_unrecorded_from_minutes(cfg: InstanceConfig, source_key: str, state: dict) -> list[str]:
+    """Summarize an unrecorded body's agenda-only meetings again once their
+    minutes are posted (the board accepts them a meeting or two later)."""
+    from .adapters import agendacenter
+
+    jur = cfg.jurisdiction(source_key)
+    window = int(jur.agendas.get("minutes_upgrade_window_days", MINUTES_WINDOW_DAYS))
+    since = (date.today() - timedelta(days=window)).strftime("%Y%m%d")
+    candidates = [(vid, info) for vid, info in state["processed"].items()
+                  if vid.startswith(f"{UNRECORDED_PREFIX}_") and info.get("source") == source_key
+                  and (info.get("meeting_date") or "") >= since
+                  and _summary_source(info)[0] == "agenda"]
+    if not candidates:
+        return []
+    print(f"\n[minutes]  {len(candidates)} {source_key} agenda-only meeting(s) of unrecorded bodies "
+          f"within {window} days; checking for posted minutes...")
+    upgraded = []
+    for vid, info in candidates:
+        try:
+            minutes = agendacenter.minutes_text(jur.agendas, vid.split("_", 1)[1])
+            if not minutes:
+                continue
+            print(f"  [claude]  Minutes posted; summarizing again: {info['title']}")
+            summary = summarize.summarize_from_minutes(
+                minutes, info["title"], info["doc_url"], org_label=jur.name, region=cfg.region,
+                issues=cfg.issues, jurisdiction=source_key, meeting_id=vid, officials=jur.officials,
+                meeting_date=info.get("meeting_date"))
+        except Exception as e:      # one meeting failing must not stop the rest
+            logger.warning("minutes: %s not upgraded: %s", vid, e)
+            continue
+        path = save_summary(info["title"], info["doc_url"], source_key, jur.name, summary,
+                            doc_url=info["doc_url"], video_id=vid)
+        mark_processed(state, vid, info["title"], source_key, path, doc_url=info["doc_url"])
+        save_state(state)
+        upgraded.append(vid)
+        print(f"  [ok]  Saved: {path}")
+    return upgraded
+
+
 def _summary_source(info: dict) -> tuple[str | None, Path | None]:
     """Return (existing summary's _source tag, sidecar path) or (None, None)."""
     sf = info.get("summary_file", "")
@@ -517,7 +608,7 @@ def retry_agenda_only_captions(cfg: InstanceConfig, state: dict,
     """Re-try transcript fetch for recently-uploaded agenda-only YouTube
     entries — auto-captions can take hours/days to appear."""
     synthetic_prefixes = tuple(
-        {"bb_"} | {f"{p}_" for p in PORTAL_PREFIX.values()}
+        {"bb_", f"{UNRECORDED_PREFIX}_"} | {f"{p}_" for p in PORTAL_PREFIX.values()}
         | {f"{j.agendas['id_prefix']}_" for j in cfg.jurisdictions
            if j.agendas_adapter == "municode"})
     candidates = []
@@ -1013,6 +1104,16 @@ def main() -> None:
               "no files written.")
         return
 
+    for src in _unrecorded(cfg, sources):
+        try:
+            n = fetch_unrecorded_new(cfg, src, state, args.days or PORTAL_WINDOW_DAYS, dry_run=args.dry_run)
+            print(f"   {src}: {n} new meeting(s) of unrecorded bodies processed")
+        except AdapterStructureError as e:
+            logger.error("%s structure drift: %s", src, e)
+            structure_failures.append(e)
+        except UpstreamUnavailableError as e:
+            print(f"   [warn]  {src}: the agenda page did not answer ({e}); its unrecorded bodies wait for the next run")
+
     # ── Upgrade passes ─────────────────────────────────────────────────────
     upgraded_ids: list[str] = []
     upgraded_ids += retry_agenda_only_captions(cfg, state, youtube_first,
@@ -1024,6 +1125,8 @@ def main() -> None:
                 cfg, src, state, auth_failures)
         else:
             upgraded_ids += upgrade_municode_from_minutes(cfg, src, state)
+    for src in _unrecorded(cfg, sources):
+        upgraded_ids += upgrade_unrecorded_from_minutes(cfg, src, state)
     for src in portal_first:
         upgraded_ids += upgrade_portal_from_votes(cfg, src, state)
         upgraded_ids += upgrade_portal_from_minutes(cfg, src, state)

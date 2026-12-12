@@ -533,6 +533,16 @@ agendas and minutes"; without Tesseract, save a .txt). Readers' links go
   to `portal`, the board's own page. `scripts/refresh-transcripts.ps1`
   commits whatever is in `intake/`. Instructions for the person are in the
   folder's README.md.
+  An agendacenter board with a video channel may name, in `unrecorded`, the
+  bodies on its agenda page that are never on that channel, by their heading
+  there (Weston's joint police oversight board and fire district board). Each
+  of their meetings held with an agenda posted becomes a card
+  (`ac_<category number><YYYYMMDD>`), summarized from the agenda and again
+  from the minutes once the village posts them (`minutes_upgrade_window_days`,
+  default 75, which is also how long one may stay agenda-only before it
+  counts as overdue). A heading the page no longer has is an
+  AdapterStructureError. Before naming a body, check the channel: a body
+  that is sometimes recorded would get two cards for one meeting.
 - `committee_map`: substring (lowercased, "and"→"&" normalized) → display
   name for badges
 - `title_strip_patterns`: regexes removed from display titles (the source

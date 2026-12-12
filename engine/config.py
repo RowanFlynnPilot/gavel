@@ -42,6 +42,10 @@ MINUTES_ADAPTERS = {"diligent", "iqm2", "revize", "townweb", "heygov", "intake"}
 PORTAL_PREFIX = {"civicclerk": "cc", "legistar": "lg", "primegov": "pg", "diligent": "dg",
                  "iqm2": "iq", "revize": "rv", "townweb": "tw", "heygov": "hg", "intake": "in"}
 
+# ID prefix of a meeting of an AgendaCenter body with no recordings
+# (agendas.unrecorded): "ac_<category number><YYYYMMDD>".
+UNRECORDED_PREFIX = "ac"
+
 # ── Anthropic client (two-tier model strategy, env-overridable) ───────────────
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6")
 CLAUDE_MODEL_AGENDA = os.environ.get("CLAUDE_MODEL_AGENDA", "claude-haiku-4-5-20251001")
@@ -312,6 +316,9 @@ class Jurisdiction:
             _require(self.agendas, "label", f"{ctx}.agendas")
         elif adapter == "agendacenter":
             _require(self.agendas, "base", f"{ctx}.agendas")
+            unrecorded = self.agendas.get("unrecorded", [])
+            if not isinstance(unrecorded, list) or not all(isinstance(n, str) and n.strip() for n in unrecorded):
+                raise ConfigError(f"{ctx}.agendas.unrecorded must be a list of the page's section headings")
         elif adapter == "municode":
             _require(self.agendas, "base", f"{ctx}.agendas")
             _require(self.agendas, "blob_base", f"{ctx}.agendas")

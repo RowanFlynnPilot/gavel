@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from .config import (ARCHIVE_UPDATES_JSON, InstanceConfig, MEETINGS_JSON, MINUTES_ADAPTERS, NEW_BADGE_HOURS,
-                     PORTAL_PREFIX,
+                     PORTAL_PREFIX, UNRECORDED_PREFIX,
                      STATE_FILE, VOTE_ADAPTERS)
 from .state import load_injected, load_state, save_injected
 from .summarize import clean_issues
@@ -182,7 +182,7 @@ def _synthetic_fallback_url(cfg: InstanceConfig, video_id: str,
     return a.get("portal") or a.get("base", "")
 
 
-_SYNTHETIC_ID = re.compile(r"^(bb|" + "|".join(sorted(set(PORTAL_PREFIX.values()))) + r")_\d+$")
+_SYNTHETIC_ID = re.compile(r"^(bb|" + "|".join(sorted({*PORTAL_PREFIX.values(), UNRECORDED_PREFIX})) + r")_\d+$")
 
 
 def _is_synthetic(video_id: str) -> bool:

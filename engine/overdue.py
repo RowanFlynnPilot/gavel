@@ -30,7 +30,7 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
-from .config import (DEFAULT_EXPECTED_LAG_DAYS, MEETINGS_JSON, MINUTES_ADAPTERS, VOTE_ADAPTERS,
+from .config import (DEFAULT_EXPECTED_LAG_DAYS, MEETINGS_JSON, MINUTES_ADAPTERS, UNRECORDED_PREFIX, VOTE_ADAPTERS,
                      InstanceConfig, Jurisdiction, load_instance, utf8_console)
 
 _CLOSED = re.compile(r"\bclosed\b", re.IGNORECASE)
@@ -51,6 +51,19 @@ def _upgrade_path(jur: Jurisdiction) -> str | None:
     if jur.agendas_adapter in MINUTES_ADAPTERS:
         return "posted minutes (`minutes_upgrade_window_days`)"
     return None
+
+
+MINUTES_WINDOW_DAYS = 75        # engine.portal_cache's default wait for minutes
+
+
+def unrecorded_wait(jur: Jurisdiction, meeting_id: str) -> int | None:
+    """Days a meeting of a body the board never records (agendacenter
+    `unrecorded`) may stay agenda-only: it waits for minutes, which a board
+    accepts a meeting or two later, not for a recording. None for any other
+    meeting."""
+    if not str(meeting_id).startswith(f"{UNRECORDED_PREFIX}_"):
+        return None
+    return int(jur.agendas.get("minutes_upgrade_window_days", MINUTES_WINDOW_DAYS))
 
 
 def find_overdue(cfg: InstanceConfig, meetings: list[dict], today: date,
@@ -75,6 +88,9 @@ def find_overdue(cfg: InstanceConfig, meetings: list[dict], today: date,
             continue
         waited = (today - held).days
         lag = jur.expected_lag_days if jur else DEFAULT_EXPECTED_LAG_DAYS
+        minutes_wait = unrecorded_wait(jur, m.get("id", "")) if jur else None
+        if minutes_wait is not None:
+            lag, where = minutes_wait, "posted minutes (`minutes_upgrade_window_days`)"
         if waited > lag:
             overdue.append({**m, "_waited": waited, "_lag": lag, "_where": where})
     return sorted(overdue, key=lambda m: -m["_waited"])

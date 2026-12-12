@@ -1,7 +1,13 @@
 """agendacenter adapter — CivicPlus AgendaCenter HTML scrape (Weston-style).
 
 Config block: {"adapter": "agendacenter", "base": "https://www.westonwi.gov",
-               "days_ahead": N, "fallback_rules": [...]}
+               "days_ahead": N, "fallback_rules": [...], "unrecorded": [...]}
+
+`unrecorded` names the page's bodies that are never on the video channel (a
+joint police or fire board the village only posts papers for), by their
+heading on the page. Their meetings are made from the posted agenda and
+summarized again from the minutes (list_unrecorded, minutes_text), the way a
+board with no channel at all is.
 
 HTML-scraped and will drift: fetch_upcoming raises AdapterStructureError if
 the page yields zero <h2> committee sections (structure change), while zero
@@ -120,6 +126,76 @@ def fetch_agenda_text(agendas_cfg: dict, doc_url: str | None,
     if scraped_url:
         return fetch_pdf_text(scraped_url, timeout=15)
     return None
+
+
+# ── Bodies with no recordings ────────────────────────────────────────────────
+
+def _squash(s: str) -> str:
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def _categories(agendas_cfg: dict) -> dict[str, str]:
+    """{category number: heading} for the configured unrecorded bodies. A
+    heading the page no longer has is drift, never "no meetings"."""
+    names = agendas_cfg.get("unrecorded") or []
+    html = _fetch_page(agendas_cfg["base"])
+    if not names or not html:
+        return {}
+    on_page = {_squash(h): (cat, re.sub(r"\s+", " ", h).strip()) for cat, h in
+               re.findall(r'aria-controls="category-panel-(\d+)"[^>]*>([^<]+)</h2>', html)}
+    missing = [n for n in names if _squash(n) not in on_page]
+    if missing:
+        raise AdapterStructureError(
+            f"AgendaCenter at {agendas_cfg['base']}: no section headed {', '.join(repr(m) for m in missing)} "
+            f"(agendas.unrecorded); the page has: {', '.join(sorted(h for _, h in on_page.values())) or 'none'}")
+    return dict(on_page[_squash(n)] for n in names)
+
+
+def _year_files(base: str, cat: str, year: int, kind: str) -> dict[str, str]:
+    """{YYYYMMDD: file address} of one body's agendas or minutes for a year
+    (the page's own per-year listing). The highest-numbered file of a day
+    wins: a revised agenda is posted as a new file."""
+    html = net.get(f"{base}/AgendaCenter/UpdateCategoryList?year={year}&catID={cat}",
+                   headers={"User-Agent": "Mozilla/5.0"}).text
+    best: dict[str, tuple[int, str]] = {}
+    for path, mo, dy, yr, num in re.findall(
+            rf'(/AgendaCenter/ViewFile/{kind}/_(\d{{2}})(\d{{2}})(\d{{4}})-(\d+))', html):
+        day = f"{yr}{mo}{dy}"
+        if day not in best or int(num) > best[day][0]:
+            best[day] = (int(num), f"{base}{path}")
+    return {day: url for day, (_, url) in best.items()}
+
+
+def unrecorded_id(cat: str, day: str) -> str:
+    """The digits of a meeting's ID: the body's category number, then the
+    day. A revised agenda is a new file, so the file number can't be it."""
+    return f"{cat}{day}"
+
+
+def split_id(digits: str) -> tuple[str, str]:
+    return digits[:-8], digits[-8:]
+
+
+def list_unrecorded(agendas_cfg: dict, since: date, today: date | None = None) -> list[dict]:
+    """Meetings of the unrecorded bodies held from `since` to today with an
+    agenda posted: [{id, name, date "YYYY-MM-DD", url}], oldest first."""
+    today = today or date.today()
+    out = []
+    for cat, heading in _categories(agendas_cfg).items():
+        for year in range(since.year, today.year + 1):
+            for day, url in _year_files(agendas_cfg["base"], cat, year, "Agenda").items():
+                d = date(int(day[:4]), int(day[4:6]), int(day[6:]))
+                if since <= d <= today:
+                    out.append({"id": unrecorded_id(cat, day), "name": heading, "date": d.isoformat(), "url": url})
+    return sorted(out, key=lambda m: (m["date"], m["name"]))
+
+
+def minutes_text(agendas_cfg: dict, digits: str) -> str | None:
+    """The posted minutes of the meeting with these ID digits, or None until
+    the village posts them."""
+    cat, day = split_id(digits)
+    url = _year_files(agendas_cfg["base"], cat, int(day[:4]), "Minutes").get(day)
+    return fetch_pdf_text(url, timeout=30) if url else None
 
 
 def _norm_committee_key(name: str) -> str:

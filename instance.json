@@ -338,6 +338,10 @@
         "adapter": "agendacenter",
         "base": "https://www.westonwi.gov",
         "days_ahead": 60,
+        "unrecorded": [
+          "Mountain Bay Metropolitan Police Oversight Board",
+          "S.A.F.E.R. Board of Directors"
+        ],
         "fallback_rules": [
           {
             "name": "Plan Commission",
