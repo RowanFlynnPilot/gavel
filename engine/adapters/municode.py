@@ -1,12 +1,11 @@
 """municode adapter — Municode Meetings hub (Kronenwetter-style).
 
-Config block: {"adapter": "municode", "base": ..., "ada_url": "...{guid}...",
+Config block: {"adapter": "municode", "base": ...,
                "blob_base": ..., "id_prefix": "kw",
                "minutes_upgrade_window_days": N, "days_ahead": N}
 
 Meetings are created agenda-only with synthetic <id_prefix>_<guid> IDs
-derived from the agenda PDF GUID. Agendas use the ADA HTML endpoint (clean text, no PDF
-parsing); official minutes post days-to-weeks later and drive the minutes
+derived from the agenda PDF GUID. Agendas are read from that PDF; official minutes post days-to-weeks later and drive the minutes
 upgrade pass.
 """
 
@@ -16,9 +15,8 @@ import logging
 import re
 from datetime import date, timedelta
 
-import requests
-
 from .. import net
+from ..pdftext import fetch_pdf_text
 from ..errors import AdapterStructureError, UpstreamUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -89,25 +87,12 @@ def list_meetings(agendas_cfg: dict, max_pages: int = 2) -> list[dict]:
 
 
 def fetch_agenda_text(agendas_cfg: dict, guid: str) -> str | None:
-    """Fetch the ADA HTML rendition of an agenda — clean text, no PDF."""
-    try:
-        r = requests.get(agendas_cfg["ada_url"].format(guid=guid),
-                         headers=_HEADERS, timeout=20)
-        if r.status_code != 200:
-            return None
-        html = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", r.text,
-                      flags=re.DOTALL | re.IGNORECASE)
-        text = re.sub(r"<br[^>]*>|</p>|</div>|</li>|</tr>", "\n", html,
-                      flags=re.IGNORECASE)
-        text = re.sub(r"<[^>]+>", " ", text)
-        text = re.sub(r"&nbsp;?", " ", text)
-        text = re.sub(r"&amp;", "&", text)
-        text = re.sub(r"[ \t]+", " ", text)
-        text = re.sub(r"\n\s*\n+", "\n", text).strip()
-        return text if len(text) > 100 else None
-    except Exception as e:
-        print(f"       Municode ADA agenda fetch failed: {e}")
-        return None
+    """The text of the agenda PDF the hub's own row links to. (Until late
+    2026 this read Municode's accessible HTML copy of the agenda; that
+    address now stops programs with a bot challenge, which the tracker does
+    not work around. The PDF is the same document on the village's public
+    file store.) None for a scan with no text."""
+    return fetch_pdf_text(f"{agendas_cfg['blob_base']}/MEET-Agenda-{guid}.pdf")
 
 
 def fetch_upcoming(agendas_cfg: dict, jurisdiction_key: str,

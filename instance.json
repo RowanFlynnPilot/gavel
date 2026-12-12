@@ -485,7 +485,6 @@
       "agendas": {
         "adapter": "municode",
         "base": "https://kronenwetter-wi.municodemeetings.com",
-        "ada_url": "https://meetings.municode.com/adaHtmlDocument/index?cc=KRNWTRWI&me={guid}&ip=False",
         "blob_base": "https://mccmeetings.blob.core.usgovcloudapi.net/krnwtrwi-pubu",
         "id_prefix": "kw",
         "minutes_upgrade_window_days": 45,

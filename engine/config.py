@@ -314,7 +314,6 @@ class Jurisdiction:
             _require(self.agendas, "base", f"{ctx}.agendas")
         elif adapter == "municode":
             _require(self.agendas, "base", f"{ctx}.agendas")
-            _require(self.agendas, "ada_url", f"{ctx}.agendas")
             _require(self.agendas, "blob_base", f"{ctx}.agendas")
             _require(self.agendas, "id_prefix", f"{ctx}.agendas")
         elif adapter == "rule_schedule":
