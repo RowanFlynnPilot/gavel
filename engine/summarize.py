@@ -19,6 +19,7 @@ from datetime import datetime
 from . import vote_announcements
 from .claude import call_claude, parse_summary_json
 from .config import CLAUDE_MODEL, CLAUDE_MODEL_AGENDA, MAX_TRANSCRIPT_CHARS
+from .pdftext import was_scanned
 from .transcripts import MARK_EVERY_MIN, mark_seconds
 
 logger = logging.getLogger(__name__)
@@ -147,6 +148,15 @@ def _finish(result: dict, issues: list[dict] | None, member_votes: bool = False)
 
 
 _CLOCK = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}))?")
+
+
+def _scan(result: dict, text: str) -> dict:
+    """Mark a summary written from a scanned document (pdftext.SCAN_NOTE leads
+    its text): `_scanned`, which publish carries to the reader as a line
+    saying figures and names should be checked against the original."""
+    if was_scanned(text):
+        result["_scanned"] = True
+    return result
 
 
 def hold_times(result: dict, transcript: str) -> dict:
@@ -318,7 +328,7 @@ Rules:
     raw = call_claude(model=CLAUDE_MODEL_AGENDA, max_tokens=4096, prompt=prompt,
                       meeting_id=meeting_id, jurisdiction=jurisdiction,
                       purpose="agenda_summary")
-    return _finish(parse_summary_json(raw, "agenda"), issues)
+    return _scan(_finish(parse_summary_json(raw, "agenda"), issues), agenda_text)
 
 
 def _format_civic_votes_for_prompt(civic_data: dict) -> str:
@@ -418,7 +428,7 @@ Rules:
     raw = call_claude(model=CLAUDE_MODEL_AGENDA, max_tokens=4096, prompt=prompt,
                       meeting_id=meeting_id, jurisdiction=jurisdiction,
                       purpose="agenda_with_votes_summary")
-    return _finish(parse_summary_json(raw, "agenda_with_votes"), issues)
+    return _scan(_finish(parse_summary_json(raw, "agenda_with_votes"), issues), agenda_text)
 
 
 def summarize_from_boardbook(agenda: dict, title: str, *, district_label: str,
@@ -530,4 +540,4 @@ Rules:
     raw = call_claude(model=CLAUDE_MODEL, max_tokens=RECORD_MAX_TOKENS, prompt=prompt,
                       meeting_id=meeting_id, jurisdiction=jurisdiction,
                       purpose="minutes_summary")
-    return _finish(parse_summary_json(raw, "minutes"), issues, member_votes=True)
+    return _scan(_finish(parse_summary_json(raw, "minutes"), issues, member_votes=True), minutes_text)

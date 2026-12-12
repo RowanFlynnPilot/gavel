@@ -296,6 +296,11 @@ def build_meeting(cfg: InstanceConfig, video_id: str, info: dict,
 
     # How many residents spoke, when the summary counted them (summaries made
     # before the prompts asked for it have no count, and the key is left off).
+    # Written from a scanned agenda or minutes that software had to read off
+    # the page image (engine.pdftext): the reader is told to check figures.
+    if summary.get("_scanned"):
+        meeting["scanned"] = True
+
     speakers = summary.get("publicCommentSpeakers")
     if isinstance(speakers, int) and not isinstance(speakers, bool) and speakers >= 0 \
             and not is_agenda_only:

@@ -35,12 +35,12 @@ portal page with that id as the fragment.
 from __future__ import annotations
 
 import hashlib
-import io
 import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from ..errors import AdapterStructureError
+from ..pdftext import pdf_text
 from .townweb import _squash, docx_text, merge_rules
 
 _NAME = re.compile(
@@ -117,14 +117,12 @@ def file_text(path: Path) -> str | None:
         return docx_text(data)
     else:
         try:
-            import pdfplumber
-            with pdfplumber.open(io.BytesIO(data)) as pdf:
-                text = "\n".join(page.extract_text() or "" for page in pdf.pages).strip()
+            text = pdf_text(data) or ""     # a scan is read by Tesseract, where installed
         except Exception as e:
             print(f"       PDF text extraction failed for {path.name}: {e}")
             return None
     if len(text) <= MIN_TEXT_CHARS:
-        print(f"       No text in {path.name} (a scan?). Save the text as a .txt file instead.")
+        print(f"       No text in {path.name} (a scan that could not be read?). Save the text as a .txt file instead.")
         return None
     return text
 

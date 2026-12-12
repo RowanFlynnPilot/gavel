@@ -73,6 +73,13 @@ jobs:
       - name: Install Python dependencies
         run: python -m pip install -r requirements.txt
 
+      # Reads an agenda or minutes a board posted as a scanned image
+      # (engine.pdftext). Without it a scan reads as nothing and the meeting
+      # is skipped, so a failed install does not fail the run.
+      - name: Install Tesseract
+        continue-on-error: true
+        run: sudo apt-get install -y --no-install-recommends tesseract-ocr
+
       - name: Snapshot reel-ready meetings
         # Which meetings already have transcript-built summaries, before this
         # run adds any. The hand-off step after the commit compares against it

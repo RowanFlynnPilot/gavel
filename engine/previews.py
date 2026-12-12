@@ -33,6 +33,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from .adapters import for_jurisdiction, get_adapter
+from .pdftext import was_scanned
 from .portal_cache import is_residential
 from .claude import call_claude
 from .config import CLAUDE_MODEL_AGENDA, InstanceConfig, UPCOMING_JSON
@@ -321,6 +322,8 @@ def attach(cfg: InstanceConfig, payload: dict[str, list], generate: bool = True,
                             rec["generations"] = rec.get("generations", 0) + 1
                             if preview:
                                 preview["generated"] = stamp
+                                if was_scanned(text):
+                                    preview["scanned"] = True
                                 rec.update(hash=digest, preview=preview)
                                 stats["generated"] += 1
                             else:

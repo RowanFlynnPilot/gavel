@@ -1160,6 +1160,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
             <h3 style={{ margin: "0 0 8px", fontWeight: 400, fontFamily: FONT_DISPLAY, fontSize: "12px", letterSpacing: "0.18em", color: src.accent }}>MEETING OVERVIEW</h3>
             <p style={{ fontFamily: FONT_BODY, fontSize: "13.5px", lineHeight: 1.5, color: "#5a5a5a", margin: "0 0 10px" }}>
               AI-assisted summary, written by software from {summaryBasis(meeting)}. It is not the official record.
+              {meeting.scanned && " The document was posted as a scanned image and read by software, so check figures and names against the original."}
             </p>
             <p style={{ fontFamily: FONT_BODY, fontSize: "16.5px", lineHeight: 1.8, color: INK, margin: 0, fontStyle: "italic" }}>{meeting.overview}</p>
               {meeting.isAgendaOnly && !closed && (
@@ -1723,6 +1724,11 @@ function AgendaPreview({ preview, url, accent, open, onToggle, panelId, describe
         <p style={{ fontFamily: FONT_BODY, fontSize: "16px", lineHeight: 1.6, color: "#2A2015" }}>
           {preview.overview}
         </p>
+        {preview.scanned && (
+          <p style={{ fontFamily: FONT_BODY, fontSize: "13.5px", lineHeight: 1.5, color: "#5a5a5a", marginTop: "8px" }}>
+            This agenda was posted as a scanned image and read by software, so check figures and names against the original.
+          </p>
+        )}
 
         {items.length > 0 && (
           <ul style={{ listStyle: "none", marginTop: "12px" }}>

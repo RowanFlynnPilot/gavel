@@ -267,6 +267,23 @@ at finance") isn't a result; a self-correction takes the second tally; a pass
 with yes ≤ no is left out as unclear. Bodies that don't say tallies aloud
 still get their votes from the model alone.
 
+## Scanned agendas and minutes
+
+Some boards post an agenda as a scan, a picture of the page with no text in
+it (Village of Rothschild, some months). `engine.pdftext.pdf_text`, which
+every PDF-reading adapter comes through, reads such a PDF's first 12 pages
+with Tesseract and returns the text led by `SCAN_NOTE`. Tesseract misreads
+some characters (an item's "3." as "2."), so the text is never passed off as
+the document's own: the note is the first line the summarizing prompt sees,
+and `was_scanned` marks what is written from it: `_scanned` in a summary's
+sidecar, `scanned` on the published record and on an agenda preview. The
+frontend and the archive page then tell the reader the document was a
+scanned image and to check figures and names against the original. A
+summary rewritten later from typed minutes loses the mark. CI installs
+Tesseract with apt (a failed install does not fail the run); the operator's
+machine needs it for boards fetched residentially and for `intake/`. Without
+Tesseract a scan reads as nothing and the meeting is skipped, as before.
+
 ## Agenda times
 
 A transcript carries a time mark about every five minutes (`[5:00]`,
@@ -417,7 +434,7 @@ engine/
 ├── scrub.py             residents' address scrub + corrections.json applier
 ├── pipeline.py          orchestrator + CLI (python -m engine.pipeline)
 ├── ingest_transcript.py manual transcript injection tool
-├── pdftext.py           shared pdfplumber helper
+├── pdftext.py           PDF text; a scanned PDF read by Tesseract and marked
 ├── textutil.py          plain(): markup out of text pasted into portal item names
 └── adapters/
     ├── __init__.py      registry — get_adapter(name), fail loud on unknown
@@ -493,7 +510,8 @@ per jurisdiction:
   shows under Upcoming with a preview, the meeting is summarized from the
   agenda, and again from the minutes once saved under the same date and
   name. A file whose name doesn't fit raises AdapterStructureError naming
-  it; a scan with no text reads as nothing (save a .txt). Readers' links go
+  it; a scan is read by Tesseract and the summary says so (see "Scanned
+agendas and minutes"; without Tesseract, save a .txt). Readers' links go
   to `portal`, the board's own page. `scripts/refresh-transcripts.ps1`
   commits whatever is in `intake/`. Instructions for the person are in the
   folder's README.md.

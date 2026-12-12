@@ -35,8 +35,10 @@ From another computer, upload the file to this folder on GitHub.
 
 - **Use the same name for the agenda and the minutes.** "City Council" and
   "Common Council" would be read as two meetings.
-- **A scanned PDF has no text** and cannot be summarized. Copy the text into
-  a `.txt` file with the same name instead.
+- **A scanned PDF** (a picture of the page) is read by software, which can
+  misread a number or a name. The summary tells readers so. If you have the
+  time, typing or pasting the text into a `.txt` file with the same name
+  gives a more reliable summary.
 - **A file whose name doesn't fit the pattern stops the run with an error**
   that names the file, so a typo is noticed instead of a meeting going
   missing.
