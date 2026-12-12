@@ -127,6 +127,16 @@ class PromptRulesTest(unittest.TestCase):
         self.assertIn("NEVER name a student", summarize.RESIDENT_PRIVACY_RULES)
         self.assertIn("home address", summarize.RESIDENT_PRIVACY_RULES)
 
+    def test_agenda_prompts_carry_them_too(self):
+        """An appeal or a permit hearing puts an owner's name beside their own
+        address on the agenda itself (a Building Advisory Board card did)."""
+        self.assertIn(summarize.RESIDENT_PRIVACY_RULES,
+                      self._prompt(summarize.summarize_from_agenda, "agenda text", "Board", "https://v.example"))
+        self.assertIn(summarize.RESIDENT_PRIVACY_RULES,
+                      self._prompt(summarize.summarize_from_agenda_with_votes, "agenda text", "Board",
+                                   "https://v.example", {"items": []}))
+        self.assertIn("NOT the person's name", summarize.RESIDENT_PRIVACY_RULES)
+
     def test_transcript_and_minutes_prompts_state_the_meeting_date(self):
         """A recording rarely says the year; without the date the model
         invents one ("met on November 19, 2024" for a 2026 meeting)."""

@@ -38,6 +38,7 @@ RESIDENT_PRIVACY_RULES = """Privacy rules for private residents (these override 
 - Elected officials, government staff, and people appearing in a professional role (consultants, applicants' representatives, presenters) are named normally.
 - A resident who speaks at public comment or is mentioned as a private individual is named ONLY when the source states the name clearly. If the name or its spelling is uncertain in any way, write "a resident" (or "a second resident") and never guess, never write [inaudible] next to a name.
 - NEVER give a private person's home address, house number, street of residence, or say where they live ("of 123 Elm St", "who lives on Elm Street"). Say "a resident" or "a nearby resident" instead. A property address that is itself the subject of an agenda item (a rezoning, permit, or sale at that address) may be given.
+- When a private person's own property is the subject of an item (their appeal, permit, variance or rezoning at that address), give the address and NOT the person's name: write "the property owner" or "the applicant". A name next to that address tells readers where the person lives. A business, a developer or a landlord acting as one is named normally.
 - NEVER name a student or any minor; write "a student".
 - NEVER connect a named private person to a health or medical condition; describe the point without the name."""
 
@@ -312,6 +313,8 @@ Below is the text of the official meeting agenda. Produce a JSON object with thi
 
 {PLAIN_LANGUAGE_RULES}
 
+{RESIDENT_PRIVACY_RULES}
+
 Rules:
 - CRITICAL: This is an AGENDA, not a transcript. You do NOT know what actually happened. Use tentative/scheduled language throughout.
 - Do NOT say items were "approved", "discussed", or "decided" - say they were "scheduled for action", "set for discussion", etc.
@@ -408,6 +411,8 @@ Produce a JSON object with this exact structure - no markdown, no preamble, just
 
 {PLAIN_LANGUAGE_RULES}
 
+{RESIDENT_PRIVACY_RULES}
+
 Rules:
 - Use the VOTE RECORDS to report actual outcomes — this is real data, not speculation
 - Include vote counts (e.g. "Approved 7-0", "Failed 4-3") and names of movers/seconders
@@ -469,6 +474,8 @@ Produce a JSON object with this exact structure and nothing else:
 {issues_block(issues)}
 
 {PLAIN_LANGUAGE_RULES}
+
+{RESIDENT_PRIVACY_RULES}
 
 Rules:
 - agenda: include ALL top-level items. Use "N/A" for time since there's no recording.
