@@ -1059,6 +1059,20 @@ def main() -> None:
         finally:
             save_state(state)
 
+    for src in _unrecorded(cfg, sources):
+        try:
+            n = fetch_unrecorded_new(cfg, src, state, args.days or PORTAL_WINDOW_DAYS, dry_run=args.dry_run)
+            print(f"   {src}: {n} new meeting(s) of unrecorded bodies processed")
+        except AdapterStructureError as e:
+            logger.error("%s structure drift: %s", src, e)
+            structure_failures.append(e)
+        except UpstreamUnavailableError as e:
+            print(f"   [warn]  {src}: the agenda page did not answer ({e}); its unrecorded bodies wait for the next run")
+        except Exception as e:      # a failed summary must not stop the other boards
+            logger.error("%s unrecorded bodies: processing failed: %s", src, e)
+        finally:
+            save_state(state)
+
     if not args.dry_run:
         filled = fill_missing_durations(state, youtube.LISTED_DURATIONS)
         if filled:
@@ -1103,16 +1117,6 @@ def main() -> None:
         print("\n[DRY RUN] Skipping upgrade passes, publish, and upcoming — "
               "no files written.")
         return
-
-    for src in _unrecorded(cfg, sources):
-        try:
-            n = fetch_unrecorded_new(cfg, src, state, args.days or PORTAL_WINDOW_DAYS, dry_run=args.dry_run)
-            print(f"   {src}: {n} new meeting(s) of unrecorded bodies processed")
-        except AdapterStructureError as e:
-            logger.error("%s structure drift: %s", src, e)
-            structure_failures.append(e)
-        except UpstreamUnavailableError as e:
-            print(f"   [warn]  {src}: the agenda page did not answer ({e}); its unrecorded bodies wait for the next run")
 
     # ── Upgrade passes ─────────────────────────────────────────────────────
     upgraded_ids: list[str] = []
