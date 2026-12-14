@@ -554,26 +554,59 @@ def _recordings_on(state: dict, source_key: str, day: date) -> list[dict]:
             and portal_votes._day(info) == day]
 
 
+_PART = re.compile(r"\s*\b(?:pt|part)\.?\s*\d+\s*$", re.I)
+
+
+def _names_loosely(title: str, event: dict, jur) -> bool:
+    """A recording title that says more than the event's name, or runs its
+    words together: "Finance Committee Budget Session #4" for the Finance
+    Committee, "Waterworks Works Meeting" for the Water Works Commission."""
+    words = portal_votes.body_words(event["name"], jur)
+    if not words:
+        return False
+    letters = re.sub(r"[^a-z]", "", title.lower())
+    return words <= portal_votes.body_words(title, jur) or all(w in letters for w in words)
+
+
+def place_recordings(same_day: list[dict], recordings: list[dict], jur) -> tuple[set[str], bool]:
+    """Which of a day's portal events have a recording, and whether a
+    recording is left that fits none of them.
+
+    A recording is an event's when it links to it, or its title names it
+    (portal_votes.match_event; "Pt.2" is the same meeting). One that names no
+    event exactly is given to the single event, among those with no recording
+    yet, that its title names loosely. Anything else is left over."""
+    recorded: set[str] = set()
+    loose = []
+    for r in recordings:
+        linked = [e for e in same_day if f"/event/{e['id']}/" in r["doc_url"]]
+        hit = linked[0] if linked else portal_votes.match_event(_PART.sub("", r["title"]), same_day, jur)
+        if hit is not None:
+            recorded.add(hit["id"])
+        elif "/event/" not in r["doc_url"]:
+            loose.append(r)
+    left_over = False
+    for r in loose:
+        fits = [e for e in same_day if e["id"] not in recorded and _names_loosely(_PART.sub("", r["title"]), e, jur)]
+        if len(fits) == 1:
+            recorded.add(fits[0]["id"])
+        else:
+            left_over = True
+    return recorded, left_over
+
+
 def recording_of(event: dict, same_day: list[dict], recordings: list[dict], listed: list[dict],
                  jur, wait: int) -> str | None:
     """Whether a portal event has a recording: "yes", "unclear", or None.
 
-    "yes": a summarized recording of that day links to the event or is the
-    one its title names. "unclear": that day has a recording that names no
-    event at all (a title the matcher cannot read), or the channel lists a
-    video not yet summarized, named for the same body, from the days after.
-    The event may be either, so nothing is made and nothing retired: a guess
-    here is two cards for one meeting."""
-    marker = f"/event/{event['id']}/"
-    unclear = False
-    for r in recordings:
-        if marker in r["doc_url"]:
-            return "yes"
-        hit = portal_votes.match_event(r["title"], same_day, jur)
-        if hit is None and "/event/" not in r["doc_url"]:
-            unclear = True
-        elif hit is not None and hit["id"] == event["id"]:
-            return "yes"
+    "yes": one of that day's summarized recordings is this event's
+    (place_recordings). "unclear": that day has a recording that fits no
+    event, or the channel lists a video not yet summarized, named for the
+    same body, from the days after. The event may be either, so nothing is
+    made and nothing retired: a guess here is two cards for one meeting."""
+    recorded, unclear = place_recordings(same_day, recordings, jur)
+    if event["id"] in recorded:
+        return "yes"
     held = date.fromisoformat(event["date"])
     words = portal_votes.body_words(event["name"], jur)
     for v in listed:

@@ -373,3 +373,42 @@ class MissedRecordingTest(unittest.TestCase):
         raw["jurisdictions"][0]["agendas"]["unrecorded_after_days"] = 10
         with self.assertRaisesRegex(ConfigError, "video channel"):
             InstanceConfig(raw, Path("instance.json"))
+
+
+class PlaceRecordingsTest(unittest.TestCase):
+    """Titles from Wausau's channel that fit no portal event word for word."""
+    DAY = [
+        {"id": "1", "name": "Board of Public Works Meeting", "date": "2026-10-20"},
+        {"id": "2", "name": "Plan Commission Meeting", "date": "2026-10-20"},
+        {"id": "3", "name": "Finance Committee Meeting", "date": "2026-10-20"},
+        {"id": "4", "name": "Water Works Commission Meeting", "date": "2026-10-20"},
+        {"id": "5", "name": "Common Council Meeting", "date": "2026-10-20"},
+    ]
+
+    def setUp(self):
+        self.jur = _city().by_key["oakton"]
+
+    def place(self, *titles, events=None):
+        recs = [{"id": f"v{i}", "title": t, "doc_url": ""} for i, t in enumerate(titles)]
+        return pipeline.place_recordings(events or self.DAY, recs, self.jur)
+
+    def test_a_title_that_says_more_or_runs_words_together_is_placed(self):
+        self.assertEqual(self.place("Oakton Finance Committee Budget Session #4 Meeting", "Oakton Plan Commission Meeting"),
+                         ({"2", "3"}, False))
+        self.assertEqual(self.place("Oakton Waterworks Works Meeting"), ({"4"}, False))
+        self.assertEqual(self.place("Oakton City Council Meeting", "Oakton City Council Meeting Pt.2"), ({"5"}, False))
+
+    def test_a_title_that_fits_none_or_two_is_left_over(self):
+        self.assertEqual(self.place("Oakton Mayor's Listening Hour"), (set(), True))
+        works = [self.DAY[0], self.DAY[3]]                          # "Works" alone fits both
+        self.assertEqual(self.place("Oakton Works Meeting", events=works), (set(), True))
+
+    def test_an_exact_match_is_never_given_away_loosely(self):
+        """The council's recording is not the Finance Committee's because its
+        title has the word; and Finance's own recording frees nothing else."""
+        got = self.place("Oakton City Council Finance Committee Meeting", "Oakton City Council Meeting")
+        self.assertEqual(got, ({"3", "5"}, False))
+
+    def test_a_link_decides(self):
+        recs = [{"id": "v", "title": "Oakton Something Else", "doc_url": "https://oakton.portal.example/event/2/files"}]
+        self.assertEqual(pipeline.place_recordings(self.DAY, recs, self.jur), ({"2"}, False))

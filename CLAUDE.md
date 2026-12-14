@@ -558,8 +558,11 @@ agendas and minutes"; without Tesseract, save a .txt). Readers' links go
   body that is usually recorded: a meeting held that long ago with an agenda
   and no recording is made from the portal the same way
   (`pipeline.fetch_missed_recordings`). A recording is the summarized video
-  of that day that links to the event or whose title names it. When that
-  day has a video the matcher cannot place, or the channel lists an
+  of that day that links to the event or whose title names it; one that
+  names no event exactly goes to the single event without a recording that
+  its title names loosely ("Finance Committee Budget Session #4",
+  "Waterworks Works": `pipeline.place_recordings`). When that
+  day has a video that fits no event, or the channel lists an
   unsummarized video for the same body, the meeting is held back with a
   `[hold]` line, never guessed. If the recording turns up later, the card
   made from the agenda is retired (`retired` in the state file) and
