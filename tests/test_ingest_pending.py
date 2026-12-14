@@ -79,3 +79,13 @@ class PendingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MainNamesTest(unittest.TestCase):
+    def test_main_does_not_shadow_the_helpers_it_calls(self):
+        """A local named like a module function makes the name local for the
+        whole of main(), so the earlier call fails before it is assigned
+        (every new transcript failed to ingest for two days in Dec. 2026)."""
+        from engine import ingest_transcript as it
+        clash = [n for n in it.main.__code__.co_varnames if callable(getattr(it, n, None))]
+        self.assertEqual(clash, [])
