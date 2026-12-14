@@ -89,3 +89,18 @@ class MainNamesTest(unittest.TestCase):
         from engine import ingest_transcript as it
         clash = [n for n in it.main.__code__.co_varnames if callable(getattr(it, n, None))]
         self.assertEqual(clash, [])
+
+
+class UndefinedNamesTest(unittest.TestCase):
+    def test_no_module_uses_a_name_it_never_defines(self):
+        """A refactor left main() reading a variable that had moved into a
+        helper; it only failed in CI, after the summary had been paid for."""
+        try:
+            from pyflakes import api, reporter
+        except ImportError:
+            self.skipTest("pyflakes is not installed")
+        import io
+        out = io.StringIO()
+        api.checkRecursive([str(Path(__file__).resolve().parent.parent / "engine")], reporter.Reporter(out, out))
+        bad = [line for line in out.getvalue().splitlines() if "undefined name" in line]
+        self.assertEqual(bad, [])

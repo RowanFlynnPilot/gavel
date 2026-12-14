@@ -72,17 +72,23 @@ def _processed() -> dict:
         return {}
 
 
+def transcript_fingerprint(transcript: str | None) -> str | None:
+    """A short hash of the transcript file, saved with the summary written
+    from it; None when there is no readable file."""
+    if transcript and Path(transcript).exists():
+        try:
+            return hashlib.sha256(Path(transcript).read_bytes()).hexdigest()[:16]
+        except OSError:
+            pass
+    return None
+
+
 def needs_ingest(vid_id: str, transcript: str | None, processed: dict, say=print) -> bool:
     """False when this meeting already has a summary written from this very
     transcript (or from a transcript, when no hash can be compared): there is
     nothing to do and no API call to pay for. True for a meeting with no
     summary, one written from an agenda, or one whose transcript changed."""
-    transcript_hash = None
-    if transcript and Path(transcript).exists():
-        try:
-            transcript_hash = hashlib.sha256(Path(transcript).read_bytes()).hexdigest()[:16]
-        except OSError:
-            pass
+    transcript_hash = transcript_fingerprint(transcript)
 
     existing_summaries: list[Path] = []
     sf = (processed.get(vid_id) or {}).get("summary_file", "")
@@ -369,6 +375,7 @@ def main() -> None:
         return
 
     # ── Save + update state ──────────────────────────────────────────────────
+    transcript_hash = transcript_fingerprint(args.transcript)
     if transcript_hash:
         summary["_transcript_hash"] = transcript_hash
     path = save_summary(title, url, source_key, jur.name, summary,
