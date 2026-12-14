@@ -524,7 +524,10 @@
         "Erin Mishka (Parks Committee Chair)"
       ],
       "calendar_url": "https://kronenwetter-wi.municodemeetings.com/",
-      "expected_lag_days": 5
+      "expected_lag_days": 5,
+      "lag_days_by_body": {
+        "Police and Fire Commission": 45
+      }
     },
     {
       "key": "dc_everest",

@@ -70,6 +70,8 @@ GAP_SWEEP_DAYS = int(os.environ.get("GAP_SWEEP_DAYS", "45"))
 # Whisper jobs take ~15+ minutes each; a backlog must not push a scheduled run
 # past its time limit and lose everything before the push.
 MAX_AUDIO_JOBS = int(os.environ.get("MAX_AUDIO_JOBS", "3"))
+# How far back a meeting still agenda-only is checked against posted audio.
+AUDIO_LOOKBACK_DAYS = int(os.environ.get("AUDIO_LOOKBACK_DAYS", "240"))
 
 # Only explicit, permanent signals. A bare "Video unavailable" is NOT one:
 # yt-dlp's default web client returns it spuriously for videos that extract
@@ -423,11 +425,25 @@ def _pick_audio_track(cands: list[dict]) -> dict | None:
     return cands[0] if len(titles) == 1 else None
 
 
+def _older_agenda_only(cfg: InstanceConfig, days: int) -> list[dict]:
+    """Agenda-only meetings of the last `days` days from every summary on
+    file, the displayed list or not: a board may post a recording weeks
+    after the card has rotated off it."""
+    from .archive import records
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).date()
+    return [rec for day, rec in records(cfg) if day >= since and rec.get("isAgendaOnly")]
+
+
 def find_audio_matches(cfg: InstanceConfig) -> list[dict]:
     """Match agenda-only synthetic entries to a jurisdiction's posted audio
     recordings (jurisdiction.audio_url, e.g. Kronenwetter's SoundCloud).
-    Transcription happens locally via Whisper since audio has no captions."""
+    Transcription happens locally via Whisper since audio has no captions.
+    Looks at the displayed list and at older meetings back
+    AUDIO_LOOKBACK_DAYS, newest first."""
     meetings = _load_meetings()
+    shown = {m.get("id") for m in meetings}
+    older = [m for m in _older_agenda_only(cfg, AUDIO_LOOKBACK_DAYS) if m.get("id") not in shown]
+    meetings = meetings + sorted(older, key=lambda m: datetime.strptime(m["date"], "%B %d, %Y"), reverse=True)
     ytdlp = _ytdlp_cmd()
     if not ytdlp:
         return []

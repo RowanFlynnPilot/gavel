@@ -49,7 +49,10 @@ WPR is Instance Zero and the permanent reference deployment.
   whole transcript, and the part's sidecar carries the recording's address;
   municode jurisdictions with an `audio_url` (e.g. Kronenwetter's
   SoundCloud) go through audio download + local Whisper (seeded with the
-  jurisdiction's `officials` as a vocabulary hint).
+  jurisdiction's `officials` as a vocabulary hint). Audio is looked for
+  against every meeting still agenda-only in the last `AUDIO_LOOKBACK_DAYS`
+  (240), not only the displayed list: a recording posted after its card
+  rotated off still upgrades the summary and its archive page.
   `scripts/refresh-transcripts.ps1` is what the operator machine's scheduled
   task runs (fetch, commit, push). It ends by starting the pipeline workflow
   with the GitHub CLI, whether or not anything new was fetched, because
@@ -580,6 +583,11 @@ agendas and minutes"; without Tesseract, save a .txt). Readers' links go
 - `expected_lag_days` (optional, positive integer, default 7): how long a
   meeting here normally stays agenda-only before its recording, audio,
   minutes or votes arrive. `engine.overdue` flags anything later.
+- `lag_days_by_body` (optional): `{words in a meeting's name: days}` for a
+  body that keeps a different pace from the rest of its board
+  (Kronenwetter's Police and Fire Commission: no audio, minutes weeks
+  later). The overdue and coverage checks use the longest wait whose words
+  the meeting's name has (`Jurisdiction.lag_for`).
 
 Top-level optional blocks: `instance.tracker_page_url` (reader-facing embed
 page; ics/roundup/pages link there), `seo` {pages_base_url, noindex,

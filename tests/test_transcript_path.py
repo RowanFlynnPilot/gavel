@@ -119,9 +119,23 @@ class AudioMatchTest(unittest.TestCase):
     def _match(self, titles):
         listing = "\n".join(json.dumps({"title": t, "url": f"https://audio.example/{i}"}) for i, t in enumerate(titles))
         with mock.patch.object(ft, "_load_meetings", return_value=self.meetings), \
+                mock.patch.object(ft, "_older_agenda_only", return_value=getattr(self, "older", [])), \
                 mock.patch.object(ft, "_ytdlp_cmd", return_value=["yt-dlp"]), \
                 mock.patch.object(ft.subprocess, "run", return_value=_proc(stdout=listing)):
             return _quiet(ft.find_audio_matches, self.cfg)
+
+    def test_a_meeting_that_rotated_off_the_list_is_still_matched(self):
+        """A recording posted weeks late, after the card left the displayed list."""
+        self.older = [
+            {"id": "vl_0", "source": "village", "isAgendaOnly": True, "date": "August 4, 2026",
+             "title": "Utility Committee Meeting", "committee": "Utility"},
+            {"id": "vl_00", "source": "village", "isAgendaOnly": True, "date": "June 2, 2026",
+             "title": "Utility Committee Meeting", "committee": "Utility"},
+            dict(self.meetings[0]),                                  # also on the displayed list: once
+        ]
+        matches, _ = self._match(["2026 09 21 PC Meeting Recording", "2026 06 02 UC Meeting Recording",
+                                  "2026 08 04 UC Meeting Recording"])
+        self.assertEqual([m["id"] for m in matches], ["vl_1", "vl_0", "vl_00"], "displayed first, then newest")
 
     def test_duplicate_upload_matches_the_newest_copy(self):
         matches, out = self._match(["2026 09 21 PC Meeting Recording", "2026 09 21 PC Meeting Recording",

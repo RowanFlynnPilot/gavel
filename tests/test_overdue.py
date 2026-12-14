@@ -40,6 +40,28 @@ class FindOverdueTest(unittest.TestCase):
         found = overdue.find_overdue(self.cfg, meetings, TODAY)[0]
         self.assertEqual((found["_waited"], found["_lag"]), (22, 21))
 
+    def test_a_body_with_its_own_pace_waits_that_long(self):
+        """A commission whose summaries come from minutes posted weeks later,
+        on a board that otherwise posts audio within days."""
+        from helpers import raw_instance
+        from engine.config import InstanceConfig
+        from engine.errors import ConfigError
+        from pathlib import Path
+        raw = raw_instance()
+        raw["jurisdictions"][0]["lag_days_by_body"] = {"Police and Fire": 45, "Fire": 20}
+        self.cfg = InstanceConfig(raw, Path("instance.json"))
+        meetings = [
+            _meeting("pfc_ok", "county", "August 12, 2026", title="Police and Fire Commission Meeting"),    # 44 days
+            _meeting("pfc_late", "county", "August 10, 2026", title="Police and Fire Commission Meeting"),  # 46 days
+            _meeting("other_late", "county", "September 21, 2026", title="Utility Committee Meeting"),      # 4, lag 3
+        ]
+        self.assertEqual(self._ids(meetings), ["pfc_late", "other_late"])
+        self.assertEqual(overdue.find_overdue(self.cfg, meetings, TODAY)[0]["_lag"], 45, "the longest that fits")
+        for bad in ({"Police": 0}, {"": 5}, {"Police": "45"}, {"Police": True}, ["Police"]):
+            raw["jurisdictions"][0]["lag_days_by_body"] = bad
+            with self.assertRaises(ConfigError):
+                InstanceConfig(raw, Path("instance.json"))
+
     def test_closed_sessions_and_upgraded_meetings_are_not_flagged(self):
         meetings = [
             _meeting("closed", "county", "August 1, 2026", title="Executive Committee Closed Session"),

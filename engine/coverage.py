@@ -134,7 +134,7 @@ def _after(jur: Jurisdiction, card: dict, today: date) -> str:
         return "closed"
     if _upgrade_path(jur) is None or agenda_is_final(jur, card["id"]):
         return "agenda_final"
-    lag = unrecorded_wait(jur, card["id"]) or jur.expected_lag_days
+    lag = unrecorded_wait(jur, card["id"]) or jur.lag_for(card["title"])
     return "waiting" if (today - card["day"]).days <= lag else "overdue"
 
 
@@ -162,7 +162,7 @@ def _board(jur: Jurisdiction, cards: list[dict], seen: list[dict], since: date |
             continue
         # No card under that name. Inside the board's normal lag a recording
         # may simply not be up yet; after it, a person should look.
-        late = (today - r["day"]).days > jur.expected_lag_days
+        late = (today - r["day"]).days > jur.lag_for(r["name"])
         that_day = [row["name"] for row in rows if row["date"] == r["day"].isoformat()]
         rows.append({
             "date": r["day"].isoformat(), "name": r["name"], "id": None,
@@ -178,7 +178,7 @@ def _board(jur: Jurisdiction, cards: list[dict], seen: list[dict], since: date |
     for row in rows:
         if row["after"] == "overdue":
             look.append({"date": row["date"], "name": row["name"],
-                         "why": f"still agenda-only past {jur.expected_lag_days} days"})
+                         "why": f"still agenda-only past {jur.lag_for(row['name'])} days"})
         if row["on_tracker"] and row["before"] == "no":
             look.append({"date": row["date"], "name": row["name"],
                          "why": "no agenda was read before the meeting"})

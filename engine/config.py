@@ -363,6 +363,24 @@ class Jurisdiction:
             raise ConfigError(
                 f"{ctx}: 'expected_lag_days' must be a positive integer, got {lag!r}")
         self.expected_lag_days: int = lag
+        # A body here that keeps a different pace (one whose summaries come
+        # from minutes posted weeks later, on a board that otherwise posts
+        # audio in days): {words in the meeting's name: days}.
+        by_body = raw.get("lag_days_by_body", {})
+        if not isinstance(by_body, dict) or not all(
+                isinstance(k, str) and k.strip() and isinstance(v, int) and not isinstance(v, bool) and v >= 1
+                for k, v in by_body.items()):
+            raise ConfigError(f"{ctx}: 'lag_days_by_body' must map words in a meeting's name to a "
+                              f"positive whole number of days, got {by_body!r}")
+        self.lag_days_by_body: dict[str, int] = {k.strip().casefold(): v for k, v in by_body.items()}
+
+    def lag_for(self, title: str) -> int:
+        """Days a meeting of this name normally stays agenda-only: the
+        longest `lag_days_by_body` wait whose words its name has, else
+        `expected_lag_days`."""
+        name = (title or "").casefold()
+        waits = [days for words, days in self.lag_days_by_body.items() if words in name]
+        return max(waits) if waits else self.expected_lag_days
 
     @property
     def video_adapter(self) -> str | None:

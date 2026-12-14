@@ -97,7 +97,7 @@ def find_overdue(cfg: InstanceConfig, meetings: list[dict], today: date,
         except ValueError:
             continue
         waited = (today - held).days
-        lag = jur.expected_lag_days if jur else DEFAULT_EXPECTED_LAG_DAYS
+        lag = jur.lag_for(m.get("title", "")) if jur else DEFAULT_EXPECTED_LAG_DAYS
         minutes_wait = unrecorded_wait(jur, m.get("id", "")) if jur else None
         if minutes_wait is not None:
             lag, where = minutes_wait, "posted minutes (`minutes_upgrade_window_days`)"
