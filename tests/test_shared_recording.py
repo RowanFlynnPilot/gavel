@@ -133,6 +133,7 @@ class SittingFetchTest(unittest.TestCase):
                 mock.patch.object(ft.youtube, "list_videos", return_value=self.videos), \
                 mock.patch.object(ft, "find_agenda_only_meetings", return_value=[]), \
                 mock.patch.object(ft, "find_audio_matches", return_value=[]), \
+                mock.patch.object(ft, "find_own_channel_matches", return_value=[]), \
                 mock.patch.object(ft, "find_unprocessed_channel_videos", return_value=[]), \
                 mock.patch.object(ft, "fetch_transcript", return_value=transcript) as fetch, \
                 contextlib.redirect_stdout(io.StringIO()):

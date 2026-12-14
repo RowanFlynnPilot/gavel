@@ -362,6 +362,7 @@ class RunTest(_TranscriptsDir):
                 mock.patch.object(ft, "find_boardbook_video_matches", return_value=[]), \
                 mock.patch.object(ft, "find_meetings_in_shared_recordings", return_value=list(shared)), \
                 mock.patch.object(ft, "find_audio_matches", return_value=list(audio)), \
+                mock.patch.object(ft, "find_own_channel_matches", return_value=[]), \
                 mock.patch.object(ft, "find_unprocessed_channel_videos", return_value=list(gap)), \
                 mock.patch.object(ft, "fetch_transcript", side_effect=fetch_transcript), \
                 mock.patch.object(ft, "fetch_transcript_whisper_url", side_effect=fetch_audio), \

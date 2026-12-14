@@ -290,6 +290,29 @@ class Jurisdiction:
                                   "files those bodies under")
         elif "unrecorded" in self.agendas:
             raise ConfigError(f"{ctx}.agendas.unrecorded is for a civicclerk or agendacenter board")
+        if "unrecorded_meetings" in self.agendas:
+            entered = self.agendas["unrecorded_meetings"]
+            ok = adapter == "agendacenter" and isinstance(entered, list) and all(
+                isinstance(e, dict) and set(e) <= {"body", "date", "name"}
+                and isinstance(e.get("body"), str) and e["body"].strip()
+                and isinstance(e.get("date"), str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", e["date"])
+                and isinstance(e.get("name", "x"), str) and e.get("name", "x").strip()
+                for e in entered)
+            if ok:
+                try:
+                    for e in entered:
+                        date.fromisoformat(e["date"])
+                except ValueError:
+                    ok = False
+            if not ok:
+                raise ConfigError(f"{ctx}.agendas.unrecorded_meetings (agendacenter only) must be a list of "
+                                  "{body: the page's heading, date: YYYY-MM-DD, name?: what to call it}")
+        own = self.agendas.get("own_channels", {})
+        if own and (adapter != "agendacenter" or not isinstance(own, dict) or not all(
+                isinstance(k, str) and k.strip() and isinstance(v, str) and v.startswith("https://")
+                for k, v in own.items())):
+            raise ConfigError(f"{ctx}.agendas.own_channels (agendacenter only) must map a body's heading to "
+                              "the https address of its own video channel")
         if "unrecorded_after_days" in self.agendas:
             wait = self.agendas["unrecorded_after_days"]
             if adapter != "civicclerk" or self.video is None:

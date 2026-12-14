@@ -506,6 +506,50 @@ def find_audio_matches(cfg: InstanceConfig) -> list[dict]:
     return out
 
 
+def find_own_channel_matches(cfg: InstanceConfig) -> list[dict]:
+    """A body a board never records may record itself (`agendas.own_channels`:
+    {the body's heading: its channel}, e.g. a joint fire district). Its
+    agenda-only cards (ac_) are matched to the one video on that channel
+    whose title carries the meeting's date. A day posted in parts is left to
+    the minutes: nothing here joins two recordings into one."""
+    def squash(s: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", s.lower())
+
+    out = []
+    for jur in cfg.jurisdictions:
+        own = jur.agendas.get("own_channels") or {}
+        if not own:
+            continue
+        shown = _load_meetings()
+        ids = {m.get("id") for m in shown}
+        cands = [m for m in shown + [m for m in _older_agenda_only(cfg, AUDIO_LOOKBACK_DAYS) if m.get("id") not in ids]
+                 if m.get("isAgendaOnly") and m.get("source") == jur.key and str(m.get("id", "")).startswith("ac_")]
+        for heading, channel in own.items():
+            mine = [m for m in cands if squash(heading) in squash(m.get("title", ""))]
+            if not mine:
+                continue
+            try:
+                videos = youtube.list_videos({"adapter": "youtube", "channel_url": channel}, jur.key, heading)
+            except Exception as e:
+                print(f"  {heading} channel fetch failed: {str(e)[:120]}")
+                continue
+            for m in mine:
+                try:
+                    day = datetime.strptime(m.get("date", ""), "%B %d, %Y").strftime("%Y%m%d")
+                except ValueError:
+                    continue
+                that_day = [v for v in videos if v.get("meeting_date") == day]
+                if len(that_day) != 1:
+                    if that_day:
+                        print(f"  {heading} on {m['date']}: {len(that_day)} recordings that day; left to the minutes")
+                    continue
+                v = that_day[0]
+                out.append({"id": m["id"], "fetch_id": v["id"], "title": m.get("title") or m["id"],
+                            "meta": {"title": f"{heading} - {day[:4]}-{day[4:6]}-{day[6:]}", "source": jur.key,
+                                     "meeting_date": day, "video_url": v["url"], "duration": v.get("duration")}})
+    return out
+
+
 def find_unprocessed_channel_videos(cfg: InstanceConfig,
                                     failures: list[str]) -> list[dict]:
     """Channel videos that never made it into the tracker at all.
@@ -612,6 +656,8 @@ def _run(args: argparse.Namespace, cfg: InstanceConfig, failures: list[str]) -> 
         jobs += [{"save": m["id"], "fetch": m["fetch_id"], "title": m["title"],
                   **{k: m[k] for k in ("cut", "meta") if k in m}}
                  for m in find_boardbook_video_matches(cfg)]
+        jobs += [{"save": m["id"], "fetch": m["fetch_id"], "title": m["title"], "meta": m["meta"]}
+                 for m in find_own_channel_matches(cfg)]
         jobs += [{"save": m["id"], "fetch": m["from"], "title": m["title"], "text": m["text"],
                   "meta": m["meta"]}
                  for m in find_meetings_in_shared_recordings(cfg)]

@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from datetime import date, timedelta
@@ -98,13 +99,29 @@ def _covers(name: str, title: str, jur: Jurisdiction) -> bool:
     """True when `title` has every word of `name`, or the two name the same
     body once the words every body shares are set aside ("Common Council
     Meeting" and "City Council Meeting"; "Water Works Commission Meeting" and
-    "Water Works"). Words are not guessed at: "Parks Committee" is not
-    "Parks & Recreation Committee", and "HR" is not "Human Resources"."""
+    "Water Works"), or the board's `committee_map` files both under one
+    committee. Words are not guessed at: without an entry there, "Parks
+    Committee" is not "Parks & Recreation Committee", and "HR" is not "Human
+    Resources"."""
     want = name_tokens(name)
     if want and want <= name_tokens(title):
         return True
     a, b = _body(name, jur), _body(title, jur)
-    return bool(a) and a == b
+    if a and a == b:
+        return True
+    filed = _filed_under(name, jur)
+    return filed is not None and filed == _filed_under(title, jur)
+
+
+def _filed_under(name: str, jur: Jurisdiction) -> str | None:
+    """The committee the board's `committee_map` files this name under, or
+    None: the newsroom's own statement that "Finance and HR Committee" and
+    "Finance & Human Resources Committee" are one body."""
+    def norm(s: str) -> str:
+        return re.sub(r"\s+", " ", s.lower().replace(" and ", " & ")).strip()
+    text = norm(name)
+    hits = [(len(k), v) for k, v in (jur.committee_map or {}).items() if norm(k) in text]
+    return max(hits)[1] if hits else None
 
 
 def _agenda_before(jur: Jurisdiction, day: date, name: str, seen: list[dict], since: date | None,

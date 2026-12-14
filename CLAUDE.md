@@ -155,7 +155,9 @@ WPR is Instance Zero and the permanent reference deployment.
   reads a meeting's posted agenda; never pruned, committed with the data) or
   from a card made from the agenda on or before the day. A regular meeting is
   matched to a card only when the card's title has every word of the rule's
-  name; anything else is listed under "Needs a look", never guessed. No API
+  name, the two name the same body, or the board's `committee_map` files
+  both under one committee; anything else is listed under "Needs a look",
+  never guessed. No API
   calls. `--write-dir data/coverage [--months 3]` writes one file per month
   (`<YYYY-MM>.md`), this month so far and the ones before it; CI runs that
   every run and commits the files with the data (not copied onto the deployed
@@ -546,6 +548,15 @@ agendas and minutes"; without Tesseract, save a .txt). Readers' links go
   counts as overdue). A heading the page no longer has is an
   AdapterStructureError. Before naming a body, check the channel: a body
   that is sometimes recorded would get two cards for one meeting.
+  `unrecorded_meetings` (`[{body, date, name?}]`) is for one meeting of a
+  body that is usually recorded and was held with no recording (Weston's
+  Nov. 9, 2026 Plan Commission): entered by hand after checking the channel,
+  made the same way whatever the look-back. A day with no agenda under that
+  heading is an AdapterStructureError. `own_channels` (`{heading: channel}`)
+  is for an unrecorded body that records itself (the fire district):
+  `fetch_transcripts.find_own_channel_matches` gives an agenda-only card the
+  one video on that channel titled with the meeting's date, and the summary
+  is redone from it. A day posted in parts is left to the minutes.
   A civicclerk board with a channel takes `unrecorded` too, naming bodies by
   the portal's own event category (Wausau's advisory boards and
   commissions). Their meetings are made as a portal-first board's are

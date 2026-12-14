@@ -354,6 +354,20 @@
           "Mountain Bay Metropolitan Police Oversight Board",
           "S.A.F.E.R. Board of Directors"
         ],
+        "own_channels": {
+          "S.A.F.E.R. Board of Directors": "https://www.youtube.com/@SAFERFD/videos"
+        },
+        "unrecorded_meetings": [
+          {
+            "body": "Village Board of Trustees",
+            "date": "2026-10-05",
+            "name": "Board of Trustees Joint Budget Workshop"
+          },
+          {
+            "body": "Plan Commission",
+            "date": "2026-11-09"
+          }
+        ],
         "fallback_rules": [
           {
             "name": "Plan Commission",
@@ -404,6 +418,9 @@
       ],
       "committee_map": {
         "board of trustees": "Board of Trustees",
+        "finance and hr": "Finance & Human Resources",
+        "parks & recreation": "Parks & Recreation",
+        "parks committee": "Parks & Recreation",
         "finance and human resources committee": "Finance & Human Resources",
         "finance & human resources committee": "Finance & Human Resources",
         "public works committee": "Public Works",

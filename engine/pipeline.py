@@ -506,7 +506,8 @@ def _unrecorded(cfg: InstanceConfig, sources: list[str]) -> list[str]:
     """Boards with a channel that name bodies never on it, or that say how
     long to wait for a recording before a meeting is written without one."""
     return [k for k in sources if cfg.by_key[k].video is not None
-            and (cfg.by_key[k].agendas.get("unrecorded") or cfg.by_key[k].agendas.get("unrecorded_after_days"))]
+            and any(cfg.by_key[k].agendas.get(s)
+                    for s in ("unrecorded", "unrecorded_after_days", "unrecorded_meetings"))]
 
 
 def _named(s: str) -> str:

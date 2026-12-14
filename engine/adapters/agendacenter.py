@@ -134,12 +134,15 @@ def _squash(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
-def _categories(agendas_cfg: dict) -> dict[str, str]:
-    """{category number: heading} for the configured unrecorded bodies. A
-    heading the page no longer has is drift, never "no meetings"."""
-    names = agendas_cfg.get("unrecorded") or []
+def _categories(agendas_cfg: dict, names: list[str] | None = None) -> dict[str, str]:
+    """{category number: heading} for the configured unrecorded bodies (or
+    for `names`). A heading the page no longer has is drift, never "no
+    meetings"."""
+    names = list(agendas_cfg.get("unrecorded") or []) if names is None else names
+    if not names:
+        return {}
     html = _fetch_page(agendas_cfg["base"])
-    if not names or not html:
+    if not html:
         return {}
     on_page = {_squash(h): (cat, re.sub(r"\s+", " ", h).strip()) for cat, h in
                re.findall(r'aria-controls="category-panel-(\d+)"[^>]*>([^<]+)</h2>', html)}
@@ -187,7 +190,29 @@ def list_unrecorded(agendas_cfg: dict, since: date, today: date | None = None) -
                 d = date(int(day[:4]), int(day[4:6]), int(day[6:]))
                 if since <= d <= today:
                     out.append({"id": unrecorded_id(cat, day), "name": heading, "date": d.isoformat(), "url": url})
+    out += _entered(agendas_cfg, today)
     return sorted(out, key=lambda m: (m["date"], m["name"]))
+
+
+def _entered(agendas_cfg: dict, today: date) -> list[dict]:
+    """`unrecorded_meetings`: single meetings of a body that is usually
+    recorded, held with no recording, entered by hand as {body, date, name?}.
+    Listed whatever the look-back, since someone named the day. A day with
+    no agenda under that heading is a mistake in the entry, and says so."""
+    entries = [e for e in agendas_cfg.get("unrecorded_meetings") or [] if date.fromisoformat(e["date"]) <= today]
+    if not entries:
+        return []
+    by_heading = {_squash(h): cat for cat, h in _categories(agendas_cfg, [e["body"] for e in entries]).items()}
+    out = []
+    for e in entries:
+        cat, day = by_heading[_squash(e["body"])], e["date"].replace("-", "")
+        url = _year_files(agendas_cfg["base"], cat, int(day[:4]), "Agenda").get(day)
+        if not url:
+            raise AdapterStructureError(
+                f"AgendaCenter at {agendas_cfg['base']}: no agenda under {e['body']!r} on {e['date']} "
+                f"(agendas.unrecorded_meetings)")
+        out.append({"id": unrecorded_id(cat, day), "name": e.get("name") or e["body"], "date": e["date"], "url": url})
+    return out
 
 
 def minutes_text(agendas_cfg: dict, digits: str) -> str | None:

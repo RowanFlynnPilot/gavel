@@ -412,3 +412,97 @@ class PlaceRecordingsTest(unittest.TestCase):
     def test_a_link_decides(self):
         recs = [{"id": "v", "title": "Oakton Something Else", "doc_url": "https://oakton.portal.example/event/2/files"}]
         self.assertEqual(pipeline.place_recordings(self.DAY, recs, self.jur), ({"2"}, False))
+
+
+# ── Entered by hand; a body with its own channel; names the map files together ──
+
+class EnteredMeetingsTest(unittest.TestCase):
+    def setUp(self):
+        self.cfg = _config(unrecorded=[], unrecorded_meetings=[
+            {"body": "Metro Police Oversight Board", "date": "2026-11-23", "name": "Joint Budget Workshop"},
+            {"body": "Metro Police Oversight Board", "date": "2027-02-11"}]).by_key["elm"].agendas
+
+        def get(url, **kw):
+            return Response(YEARS.get(int(url.split("year=")[1].split("&")[0]), ""))
+        for p in (mock.patch.object(ac, "_fetch_page", return_value=PAGE),
+                  mock.patch.object(ac.net, "get", side_effect=get)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_named_day_is_listed_whatever_the_look_back(self):
+        got = ac.list_unrecorded(self.cfg, date(2027, 1, 10), today=TODAY)
+        self.assertEqual([(m["id"], m["name"], m["date"]) for m in got],
+                         [("2820261123", "Joint Budget Workshop", "2026-11-23")], "the February one is not held yet")
+        self.assertTrue(got[0]["url"].endswith("Agenda/_11232026-1990"))
+
+    def test_a_day_with_no_agenda_under_that_heading_is_an_error(self):
+        self.cfg["unrecorded_meetings"] = [{"body": "Metro Police Oversight Board", "date": "2026-11-24"}]
+        with self.assertRaisesRegex(AdapterStructureError, "2026-11-24"):
+            ac.list_unrecorded(self.cfg, date(2027, 1, 10), today=TODAY)
+
+    def test_the_entries_are_checked(self):
+        for bad in ([{"body": "X"}], [{"body": "X", "date": "11/23/2026"}], [{"body": "X", "date": "2026-13-40"}],
+                    [{"body": "", "date": "2026-11-23"}], {"body": "X", "date": "2026-11-23"},
+                    [{"body": "X", "date": "2026-11-23", "note": "y"}]):
+            with self.assertRaises(ConfigError):
+                _config(unrecorded_meetings=bad)
+        self.assertEqual(pipeline._unrecorded(_config(unrecorded=[], unrecorded_meetings=[
+            {"body": "X", "date": "2026-11-23"}]), ["elm"]), ["elm"])
+
+
+class OwnChannelTest(unittest.TestCase):
+    def setUp(self):
+        from engine import fetch_transcripts as ft
+        self.ft = ft
+        self.cfg = _config(own_channels={"Metro Police Oversight Board": "https://youtube.example/@metro"})
+        self.cards = [
+            {"id": "ac_2820261123", "source": "elm", "isAgendaOnly": True, "date": "November 23, 2026",
+             "title": "Metro Police Oversight Board"},
+            {"id": "ac_2820261210", "source": "elm", "isAgendaOnly": True, "date": "December 10, 2026",
+             "title": "Metro Police Oversight Board"},
+            {"id": "ac_2820261005", "source": "elm", "isAgendaOnly": False, "date": "October 5, 2026",
+             "title": "Metro Police Oversight Board"},
+            {"id": "vidElm00001", "source": "elm", "isAgendaOnly": True, "date": "November 23, 2026",
+             "title": "Elmwood Board of Trustees"},
+        ]
+        self.videos = [
+            {"id": "vA", "title": "Oversight Board November 23, 2026", "meeting_date": "20261123",
+             "url": "https://www.youtube.com/watch?v=vA", "duration": 2400},
+            {"id": "vB1", "title": "Oversight Board December 10, 2026 Part 1", "meeting_date": "20261210",
+             "url": "https://www.youtube.com/watch?v=vB1", "duration": 900},
+            {"id": "vB2", "title": "Oversight Board December 10, 2026 Part 2", "meeting_date": "20261210",
+             "url": "https://www.youtube.com/watch?v=vB2", "duration": 900},
+            {"id": "vC", "title": "Oversight Board October 5, 2026", "meeting_date": "20261005",
+             "url": "https://www.youtube.com/watch?v=vC", "duration": 900},
+        ]
+
+    def test_one_video_of_that_day_is_the_meetings_recording(self):
+        with mock.patch.object(self.ft, "_load_meetings", return_value=self.cards[:2]), \
+                mock.patch.object(self.ft, "_older_agenda_only", return_value=self.cards), \
+                mock.patch.object(self.ft.youtube, "list_videos", return_value=self.videos) as listed, \
+                mock.patch("builtins.print"):
+            got = self.ft.find_own_channel_matches(self.cfg)
+        self.assertEqual([(m["id"], m["fetch_id"]) for m in got], [("ac_2820261123", "vA")],
+                         "a day posted in two parts, a card already from minutes and a recording's own card are left")
+        self.assertEqual(got[0]["meta"], {"title": "Metro Police Oversight Board - 2026-11-23", "source": "elm",
+                                          "meeting_date": "20261123", "duration": 2400,
+                                          "video_url": "https://www.youtube.com/watch?v=vA"})
+        self.assertEqual(listed.call_args.args[0]["channel_url"], "https://youtube.example/@metro")
+
+    def test_the_setting_is_checked(self):
+        for bad in ({"Board": "youtube.example/@x"}, ["https://youtube.example/@x"], {"": "https://y.example"}):
+            with self.assertRaises(ConfigError):
+                _config(own_channels=bad)
+
+
+class FiledTogetherTest(unittest.TestCase):
+    def test_two_names_the_committee_map_files_under_one_committee(self):
+        from engine import coverage
+        raw = raw_instance()
+        raw["jurisdictions"][0]["committee_map"] = {"finance & human resources": "Finance & HR",
+                                                    "finance and hr": "Finance & HR", "parks": "Parks"}
+        jur = InstanceConfig(raw, Path("instance.json")).jurisdictions[0]
+        self.assertTrue(coverage._covers("Finance & Human Resources Committee", "Finance and HR Committee", jur))
+        self.assertTrue(coverage._covers("Parks & Recreation Committee", "Parks Committee", jur))
+        self.assertFalse(coverage._covers("Finance & Human Resources Committee", "Parks Committee", jur))
+        self.assertFalse(coverage._covers("Zoning Board", "Tourism Commission", jur), "neither is on the map")
