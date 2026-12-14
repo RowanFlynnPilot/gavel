@@ -312,6 +312,12 @@ def main() -> None:
                     and (pages_dir / mid).is_dir():
                 shutil.rmtree(pages_dir / mid)
 
+    # A card made for a meeting with no recording is retired when the
+    # recording turns up (pipeline.fetch_missed_recordings); so is its page.
+    for mid in load_state().get("retired", []):
+        if re.fullmatch(r"[A-Za-z0-9_-]+", mid) and (pages_dir / mid).is_dir():
+            shutil.rmtree(pages_dir / mid)
+
     meetings = [m for m in json.loads(Path(MEETINGS_JSON).read_text(encoding="utf-8"))
                 if m.get("source") not in hidden]
     written = 0

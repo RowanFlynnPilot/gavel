@@ -551,6 +551,16 @@ agendas and minutes"; without Tesseract, save a .txt). Readers' links go
   summaries count as final, not overdue. A meeting the portal files under
   another category ("General") is not picked up: the category decides,
   never a meeting's wording.
+  `unrecorded_after_days` (civicclerk with a channel; Wausau: 10) covers a
+  body that is usually recorded: a meeting held that long ago with an agenda
+  and no recording is made from the portal the same way
+  (`pipeline.fetch_missed_recordings`). A recording is the summarized video
+  of that day that links to the event or whose title names it. When that
+  day has a video the matcher cannot place, or the channel lists an
+  unsummarized video for the same body, the meeting is held back with a
+  `[hold]` line, never guessed. If the recording turns up later, the card
+  made from the agenda is retired (`retired` in the state file) and
+  `engine.pages` removes its page; the recording's card replaces it.
 - `committee_map`: substring (lowercased, "and"→"&" normalized) → display
   name for badges
 - `title_strip_patterns`: regexes removed from display titles (the source

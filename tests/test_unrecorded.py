@@ -282,3 +282,94 @@ class PortalBodiesTest(unittest.TestCase):
             InstanceConfig(raw, Path("instance.json"))
         with self.assertRaises(ConfigError):
             _city(unrecorded="Arts Commission")
+
+
+# ── A recorded body's meeting that never got a recording ─────────────────────
+
+class MissedRecordingTest(unittest.TestCase):
+    TODAY = date(2026, 12, 14)
+    EVENTS = [
+        {"id": "21", "name": "Police & Fire Commission Meeting", "date": "2026-11-23",
+         "url": "https://oakton.portal.example/event/21/files", "category": "Police & Fire Commission"},
+        {"id": "22", "name": "Plan Commission Meeting", "date": "2026-11-23",
+         "url": "https://oakton.portal.example/event/22/files", "category": "Plan Commission"},
+        {"id": "23", "name": "Finance Committee Meeting", "date": "2026-11-24",
+         "url": "https://oakton.portal.example/event/23/files", "category": "Finance Committee"},
+        {"id": "24", "name": "Police & Fire Commission Meeting", "date": "2026-12-10",
+         "url": "https://oakton.portal.example/event/24/files", "category": "Police & Fire Commission"},
+        {"id": "25", "name": "Arts Commission Meeting", "date": "2026-11-23",
+         "url": "https://oakton.portal.example/event/25/files", "category": "Arts Commission"},
+    ]
+
+    def setUp(self):
+        self.cfg = _city(unrecorded_after_days=10)
+        self.state = {"processed": {
+            "vidPlan0001": {"title": "Oakton Plan Commission Meeting", "source": "oakton", "meeting_date": "20261123",
+                            "doc_url": None},
+            "vidFin00001": {"title": "Oakton Budget Workshop", "source": "oakton", "meeting_date": "20261124",
+                            "doc_url": "https://oakton.portal.example/event/23/files"},
+        }}
+        self.made = []
+
+        def make(cfg, src, m, state):
+            self.made.append(m["id"])
+            state["processed"][f"cc_{m['id']}"] = {"title": m["name"], "source": src,
+                                                   "meeting_date": m["date"].replace("-", ""), "doc_url": m["url"]}
+            return True
+        for p in (mock.patch.object(pipeline, "save_state"),
+                  mock.patch.object(pipeline, "process_portal_meeting", side_effect=make),
+                  mock.patch.object(pipeline, "for_jurisdiction", return_value=FakePortal(self.EVENTS))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_step(self, listed=(), **kw):
+        return pipeline.fetch_missed_recordings(self.cfg, "oakton", self.state, 14, list(listed),
+                                                today=self.TODAY, **kw)
+
+    def test_a_meeting_with_no_recording_after_the_wait_is_made(self):
+        self.assertEqual(self.run_step(), 1)
+        self.assertEqual(self.made, ["21"], "recorded by title (22), recorded by link (23), too recent (24), "
+                                            "a body never recorded and made elsewhere (25)")
+        self.assertEqual(self.run_step(), 0, "once")
+
+    def test_a_day_with_a_recording_that_names_no_meeting_holds_it_back(self):
+        self.state["processed"]["vidOdd00001"] = {"title": "Oakton Waterworks Works", "source": "oakton",
+                                                  "meeting_date": "20261123", "doc_url": None}
+        self.assertEqual(self.run_step(), 0)
+        self.assertEqual(self.made, [])
+
+    def test_a_video_not_yet_summarized_for_the_same_body_holds_it_back(self):
+        video = {"id": "vidPF000001", "title": "Oakton Police & Fire Commission", "upload_date": "20261125"}
+        self.assertEqual(self.run_step(listed=[video]), 0)
+        self.assertEqual(self.run_step(listed=[{**video, "upload_date": "20261210"}]), 1, "a later meeting's video")
+
+    def test_the_card_gives_way_when_the_recording_turns_up(self):
+        self.run_step()
+        self.assertIn("cc_21", self.state["processed"])
+        self.state["processed"]["vidPF000001"] = {"title": "Oakton Police & Fire Commission", "source": "oakton",
+                                                  "meeting_date": "20261123", "doc_url": None}
+        self.assertEqual(self.run_step(), 0)
+        self.assertNotIn("cc_21", self.state["processed"])
+        self.assertEqual(self.state["retired"], ["cc_21"])
+        self.assertEqual(self.run_step(), 0)
+        self.assertEqual(self.made, ["21"], "not made again")
+
+    def test_a_dry_run_and_a_dismissed_meeting_change_nothing(self):
+        self.assertEqual(self.run_step(dry_run=True), 0)
+        self.cfg.skip_ids = frozenset({"cc_21"})
+        self.assertEqual(self.run_step(), 0)
+        self.assertEqual(self.made, [])
+
+    def test_a_board_without_the_setting_is_left_alone(self):
+        self.cfg = _city()
+        self.assertEqual(self.run_step(), 0)
+        self.assertEqual(pipeline._unrecorded(_city(unrecorded=[], unrecorded_after_days=10), ["oakton"]), ["oakton"])
+
+    def test_the_setting_is_checked(self):
+        for bad in (0, "10", True, 2.5):
+            with self.assertRaises(ConfigError):
+                _city(unrecorded_after_days=bad)
+        raw = raw_instance()
+        raw["jurisdictions"][0]["agendas"]["unrecorded_after_days"] = 10
+        with self.assertRaisesRegex(ConfigError, "video channel"):
+            InstanceConfig(raw, Path("instance.json"))

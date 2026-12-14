@@ -290,6 +290,12 @@ class Jurisdiction:
                                   "files those bodies under")
         elif "unrecorded" in self.agendas:
             raise ConfigError(f"{ctx}.agendas.unrecorded is for a civicclerk or agendacenter board")
+        if "unrecorded_after_days" in self.agendas:
+            wait = self.agendas["unrecorded_after_days"]
+            if adapter != "civicclerk" or self.video is None:
+                raise ConfigError(f"{ctx}.agendas.unrecorded_after_days is for a civicclerk board with a video channel")
+            if isinstance(wait, bool) or not isinstance(wait, int) or wait < 1:
+                raise ConfigError(f"{ctx}.agendas.unrecorded_after_days must be a positive whole number of days")
         if adapter == "civicclerk":
             _require(self.agendas, "api_base", f"{ctx}.agendas")
             _require(self.agendas, "portal", f"{ctx}.agendas")

@@ -503,8 +503,10 @@ def upgrade_portal_from_minutes(cfg: InstanceConfig, source_key: str,
 # ── Bodies a recorded board never records (agendacenter `unrecorded`) ────────
 
 def _unrecorded(cfg: InstanceConfig, sources: list[str]) -> list[str]:
-    """Boards with a channel that name bodies never on it."""
-    return [k for k in sources if cfg.by_key[k].video is not None and cfg.by_key[k].agendas.get("unrecorded")]
+    """Boards with a channel that name bodies never on it, or that say how
+    long to wait for a recording before a meeting is written without one."""
+    return [k for k in sources if cfg.by_key[k].video is not None
+            and (cfg.by_key[k].agendas.get("unrecorded") or cfg.by_key[k].agendas.get("unrecorded_after_days"))]
 
 
 def _named(s: str) -> str:
@@ -519,7 +521,9 @@ def fetch_unrecorded_portal_new(cfg: InstanceConfig, source_key: str, state: dic
     the portal's own category, never by a meeting's wording."""
     jur = cfg.jurisdiction(source_key)
     adapter = for_jurisdiction(jur)
-    want = {_named(n): n for n in jur.agendas["unrecorded"]}
+    want = {_named(n): n for n in jur.agendas.get("unrecorded", [])}
+    if not want:
+        return 0
     known = {_named(c) for c in adapter.categories(jur.agendas)}
     missing = [n for k, n in want.items() if k not in known]
     if missing:
@@ -539,6 +543,94 @@ def fetch_unrecorded_portal_new(cfg: InstanceConfig, source_key: str, state: dic
         if not dry_run and process_portal_meeting(cfg, source_key, m, state):
             save_state(state)
             count += 1
+    return count
+
+
+def _recordings_on(state: dict, source_key: str, day: date) -> list[dict]:
+    """This board's recordings of meetings held that day: {id, title, doc_url}."""
+    return [{"id": vid, "title": info.get("title", ""), "doc_url": info.get("doc_url") or ""}
+            for vid, info in state.get("processed", {}).items()
+            if info.get("source") == source_key and not publish_mod._is_synthetic(vid)
+            and portal_votes._day(info) == day]
+
+
+def recording_of(event: dict, same_day: list[dict], recordings: list[dict], listed: list[dict],
+                 jur, wait: int) -> str | None:
+    """Whether a portal event has a recording: "yes", "unclear", or None.
+
+    "yes": a summarized recording of that day links to the event or is the
+    one its title names. "unclear": that day has a recording that names no
+    event at all (a title the matcher cannot read), or the channel lists a
+    video not yet summarized, named for the same body, from the days after.
+    The event may be either, so nothing is made and nothing retired: a guess
+    here is two cards for one meeting."""
+    marker = f"/event/{event['id']}/"
+    unclear = False
+    for r in recordings:
+        if marker in r["doc_url"]:
+            return "yes"
+        hit = portal_votes.match_event(r["title"], same_day, jur)
+        if hit is None and "/event/" not in r["doc_url"]:
+            unclear = True
+        elif hit is not None and hit["id"] == event["id"]:
+            return "yes"
+    held = date.fromisoformat(event["date"])
+    words = portal_votes.body_words(event["name"], jur)
+    for v in listed:
+        raw = str(v.get("upload_date") or "")
+        if len(raw) != 8 or not raw.isdigit():
+            continue
+        up = date(int(raw[:4]), int(raw[4:6]), int(raw[6:8]))
+        if held <= up <= held + timedelta(days=wait) and portal_votes.body_words(v.get("title", ""), jur) == words:
+            unclear = True
+    return "unclear" if unclear else None
+
+
+def fetch_missed_recordings(cfg: InstanceConfig, source_key: str, state: dict, days: int,
+                            listed: list[dict], dry_run: bool = False, today: date | None = None) -> int:
+    """A civicclerk board with a channel and `agendas.unrecorded_after_days`:
+    a meeting held that many days ago with an agenda and no recording is made
+    from the portal (`cc_<event id>`), as an unrecorded body's meetings are.
+    A card made this way is retired when its recording does turn up: the
+    recording's own card replaces it."""
+    jur = cfg.jurisdiction(source_key)
+    wait = jur.agendas.get("unrecorded_after_days")
+    if not wait or jur.agendas_adapter != "civicclerk":
+        return 0
+    today = today or date.today()
+    adapter = for_jurisdiction(jur)
+    never = {_named(n) for n in jur.agendas.get("unrecorded", [])}
+    since = today - timedelta(days=max(days, wait + 7))
+    events = adapter.list_recent(jur.agendas, since)
+    unprocessed = [v for v in listed if v["id"] not in state.get("processed", {})]
+    count = 0
+    for e in events:
+        if _named(e.get("category", "")) in never:
+            continue
+        meeting_id = f"{PORTAL_PREFIX[jur.agendas_adapter]}_{e['id']}"
+        held = date.fromisoformat(e["date"])
+        same_day = [x for x in events if x["date"] == e["date"]]
+        found = recording_of(e, same_day, _recordings_on(state, source_key, held), unprocessed, jur, wait)
+        if meeting_id in state.get("processed", {}):
+            if found == "yes":
+                print(f"  [retire]  A recording of {e['name']} on {e['date']} is on the channel; "
+                      f"the card made from its agenda gives way to it")
+                if not dry_run:
+                    del state["processed"][meeting_id]
+                    state.setdefault("retired", []).append(meeting_id)
+                    save_state(state)
+            continue
+        if meeting_id in cfg.skip_ids or held > today - timedelta(days=wait):
+            continue
+        if found == "unclear":
+            print(f"  [hold]  {e['name']} on {e['date']}: no recording under that name, but one the tracker "
+                  f"cannot match to a meeting may be it; not made")
+            continue
+        if found is None:
+            print(f"  [new]  No recording after {wait} days: {e['name']} on {e['date']}")
+            if not dry_run and process_portal_meeting(cfg, source_key, e, state):
+                save_state(state)
+                count += 1
     return count
 
 
@@ -1044,10 +1136,12 @@ def main() -> None:
               f"(last {args.days} days)")
 
     all_pending = []
+    listed_videos: dict[str, list[dict]] = {}
     for src in youtube_first:
         jur = cfg.by_key[src]
         videos = youtube.list_videos(jur.video, src, jur.name,
                                      dateafter=cutoff_date or "")
+        listed_videos[src] = videos
         if args.backfill:
             pending = [v for v in videos if v["id"] not in state["processed"]]
         elif cutoff_date:
@@ -1100,6 +1194,10 @@ def main() -> None:
                      else fetch_unrecorded_portal_new)
             n = fetch(cfg, src, state, args.days or PORTAL_WINDOW_DAYS, dry_run=args.dry_run)
             print(f"   {src}: {n} new meeting(s) of unrecorded bodies processed")
+            n = fetch_missed_recordings(cfg, src, state, args.days or PORTAL_WINDOW_DAYS,
+                                        listed_videos.get(src, []), dry_run=args.dry_run)
+            if n:
+                print(f"   {src}: {n} meeting(s) with no recording made from the portal")
         except AdapterStructureError as e:
             logger.error("%s structure drift: %s", src, e)
             structure_failures.append(e)

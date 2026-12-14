@@ -289,6 +289,7 @@
         "api_base": "https://wausauwi.api.civicclerk.com/v1",
         "portal": "https://wausauwi.portal.civicclerk.com",
         "days_ahead": 45,
+        "unrecorded_after_days": 10,
         "unrecorded": [
           "Bicycle & Pedestrian Advisory Committee",
           "Building Advisory Board",
