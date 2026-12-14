@@ -150,6 +150,15 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(self.state["processed"], {})
         self.unread.assert_called_once()
 
+    def test_a_cancellation_or_quorum_notice_posted_as_an_agenda_makes_no_card(self):
+        for text in ("Village of Elmwood MEETING NOTICE Just a friendly reminder that this meeting has been cancelled. " * 5,
+                     "VILLAGE OF ELMWOOD BOARD OF TRUSTEES NOTICE OF QUORUM Notice is hereby given that there may be a quorum " * 5):
+            self.agenda = text
+            self.assertEqual(self.fetch(), 0)
+        self.assertEqual(self.state["processed"], {})
+        self.from_agenda.assert_not_called()
+        self.unread.assert_not_called()
+
     def test_a_dry_run_and_a_dismissed_meeting_make_nothing(self):
         self.assertEqual(self.fetch(dry_run=True), 0)
         self.cfg.skip_ids = frozenset({self.VID})
@@ -510,3 +519,47 @@ class FiledTogetherTest(unittest.TestCase):
         self.assertTrue(coverage._covers("Parks & Recreation Committee", "Parks Committee", jur))
         self.assertFalse(coverage._covers("Finance & Human Resources Committee", "Parks Committee", jur))
         self.assertFalse(coverage._covers("Zoning Board", "Tourism Commission", jur), "neither is on the map")
+
+    def test_the_second_part_of_a_recording_is_the_same_body(self):
+        from engine import coverage
+        jur = InstanceConfig(raw_instance(), Path("instance.json")).jurisdictions[0]
+        self.assertTrue(coverage._covers("City Council Meeting", "City Council Meeting Pt.2", jur))
+        self.assertTrue(coverage._covers("City Council", "City Council Meeting Part 2", jur))
+        self.assertFalse(coverage._covers("Finance Committee Meeting", "City Council Meeting Pt.2", jur))
+
+
+class NoticeTest(unittest.TestCase):
+    """The village lists a cancellation and a possible-quorum notice exactly
+    as it lists an agenda."""
+
+    def test_the_documents_own_heading_says_what_it_is(self):
+        from engine.textutil import notice_kind
+        for text, kind in (
+                ("Village of Weston, Wisconsin MEETING CANCELLATION NOTICE Please be advised that the following", "cancelled"),
+                ("MEETING NOTICE *Due to limited agenda items, this meeting has been cancelled* The next regular", "cancelled"),
+                ("MEETING NOTICE THIS MEETING HAS BEEN\nCANCELLED DUE TO LACK OF AGENDA ITEMS.", "cancelled"),
+                ("BOARD OF TRUSTEES NOTICE OF QUORUM Notice is hereby given that there may be a quorum", "quorum"),
+                ("BOARD OF TRUSTEES AND OTHER COMMITTEE MEMBERS NOTICE OF POSSIBLE QUORUM Wednesday", "quorum"),
+                ("OFFICIAL MEETING AGENDA OF THE FINANCE COMMITTEE Monday, March 16, 2026. A quorum of members from "
+                 "other Village governmental bodies may attend the above meeting.", None),
+                ("OFFICIAL MEETING AGENDA " + "Call to order. Roll call. " * 30 + "Cancellation notice for the Dec. 28 meeting.", None),
+                (None, None), ("", None)):
+            self.assertEqual(notice_kind(text), kind, text)
+
+    def test_the_upcoming_list_leaves_both_out_and_projects_nothing_onto_a_cancelled_day(self):
+        today = date.today()
+        days = [today + timedelta(days=n) for n in (2, 3, 4)]
+        link = lambda d, n: f'<a href="/AgendaCenter/ViewFile/Agenda/_{d.strftime("%m%d%Y")}-{n}">x</a>'
+        sections = [("Plan Commission", link(days[0], 10) + link(days[0], 11)),      # agenda, then called off
+                    ("Village Board of Trustees", link(days[1], 12)),               # a quorum notice
+                    ("Public Works Committee", link(days[2], 13))]                   # a meeting
+        texts = {"-10": "OFFICIAL MEETING AGENDA " * 20, "-11": "THIS MEETING HAS BEEN CANCELLED. " * 9,
+                 "-12": "NOTICE OF QUORUM No Village business will be conducted. " * 5, "-13": "OFFICIAL MEETING AGENDA " * 20}
+        rule = {"name": "Plan Commission", "weekday": days[0].weekday(), "nth": (days[0].day - 1) // 7 + 1, "time": "6:00 PM"}
+        with mock.patch.object(ac, "_fetch_page", return_value="<html>"), \
+                mock.patch.object(ac, "_sections", return_value=sections), \
+                mock.patch.object(ac, "fetch_pdf_text", side_effect=lambda url, **kw: texts[url[-3:]]), \
+                mock.patch("builtins.print"):
+            got = ac.fetch_upcoming({"base": BASE, "fallback_rules": [rule]}, "elm", 20)
+        self.assertEqual([(m["date"], m["name"]) for m in got if m["date"] <= days[2].isoformat()],
+                         [(days[2].isoformat(), "Public Works Committee")])

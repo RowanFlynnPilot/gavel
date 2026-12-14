@@ -25,6 +25,7 @@ import requests
 from .. import net
 from ..errors import AdapterStructureError, UpstreamUnavailableError
 from ..pdftext import fetch_pdf_text
+from ..textutil import notice_kind
 
 logger = logging.getLogger(__name__)
 
@@ -246,6 +247,8 @@ def fetch_upcoming(agendas_cfg: dict, jurisdiction_key: str,
     today = date.today()
     end_date = today + timedelta(days=days_ahead)
     results: dict = {}
+    called_off: set = set()
+    latest: dict = {}
 
     html = _fetch_page(base)
     if html:
@@ -261,20 +264,33 @@ def fetch_upcoming(agendas_cfg: dict, jurisdiction_key: str,
             links = re.findall(
                 r'href="(/AgendaCenter/ViewFile/Agenda/(_(\d{2})(\d{2})(\d{4})-(\d+)))"',
                 body)
-            for full_path, _path_id, mo, dy, yr, _num in links:
+            for full_path, _path_id, mo, dy, yr, num in links:
                 try:
                     d = date(int(yr), int(mo), int(dy))
                 except ValueError:
                     continue
                 if today <= d <= end_date:
                     key = (d.isoformat(), _norm_committee_key(committee))
-                    results[key] = {
-                        "date": d.isoformat(),
-                        "time": "",
-                        "name": committee,
-                        "url": f"{base}{full_path}",
-                        "source": jurisdiction_key,
-                    }
+                    # A later file for the same day (a revised agenda, or a
+                    # notice that the meeting is off) replaces the earlier.
+                    if key not in latest or int(num) > latest[key][0]:
+                        latest[key] = (int(num), committee, d, full_path)
+        for key, (_num, committee, d, full_path) in latest.items():
+            # The page lists a cancellation and a possible-quorum notice
+            # exactly as it lists an agenda; only the file says which.
+            kind = notice_kind(fetch_pdf_text(f"{base}{full_path}"))
+            if kind:
+                print(f"  [skip]  {committee} {d}: a {kind} notice, not an agenda")
+                if kind == "cancelled":
+                    called_off.add(key)
+                continue
+            results[key] = {
+                "date": d.isoformat(),
+                "time": "",
+                "name": committee,
+                "url": f"{base}{full_path}",
+                "source": jurisdiction_key,
+            }
         print(f"  [ok]  {jurisdiction_key} AgendaCenter: {len(results)} posted future agendas")
     else:
         logger.warning("%s AgendaCenter scrape failed", jurisdiction_key)
@@ -287,6 +303,8 @@ def fetch_upcoming(agendas_cfg: dict, jurisdiction_key: str,
             if meeting_date is None or not (today <= meeting_date <= end_date):
                 continue
             key = (meeting_date.isoformat(), _norm_committee_key(rule["name"]))
+            if key in called_off:
+                continue
             if key not in results:
                 results[key] = {
                     "date": meeting_date.isoformat(),

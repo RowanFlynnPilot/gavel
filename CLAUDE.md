@@ -552,7 +552,12 @@ agendas and minutes"; without Tesseract, save a .txt). Readers' links go
   body that is usually recorded and was held with no recording (Weston's
   Nov. 9, 2026 Plan Commission): entered by hand after checking the channel,
   made the same way whatever the look-back. A day with no agenda under that
-  heading is an AdapterStructureError. `own_channels` (`{heading: channel}`)
+  heading is an AdapterStructureError. The village lists a cancellation
+  notice and a "notice of possible quorum" exactly as it lists an agenda;
+  `textutil.notice_kind` reads the opening of the file, and neither becomes
+  an upcoming meeting, a preview or an unrecorded body's card (a cancelled
+  regular meeting is not projected from `fallback_rules` either).
+  `own_channels` (`{heading: channel}`)
   is for an unrecorded body that records itself (the fire district):
   `fetch_transcripts.find_own_channel_matches` gives an agenda-only card the
   one video on that channel titled with the meeting's date, and the summary

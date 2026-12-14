@@ -18,6 +18,26 @@ def plain(text) -> str:
     return " ".join(html.unescape(_TAG.sub(" ", text)).split())
 
 
+_CALLED_OFF = re.compile(r"has\s+been\s+cancel+ed|cancel+ation\s+notice|meeting\s+cancel+ed", re.I)
+_QUORUM_ONLY = re.compile(r"notice\s+of\s+(?:a\s+)?(?:possible\s+)?quorum", re.I)
+
+
+def notice_kind(text) -> str | None:
+    """What a posted "agenda" is when it is not one: "cancelled" for a notice
+    that the meeting is called off, "quorum" for a notice that members may be
+    in one place with no business done, None for an agenda. Some boards post
+    all three in the same list with nothing in the listing to tell them
+    apart, so the document's own heading decides: only its opening is read,
+    since a real agenda can list "Cancellation of the Dec. 28 meeting" as an
+    item further down or note that a quorum of another body may attend."""
+    head = " ".join(text.split())[:500] if isinstance(text, str) else ""
+    if _CALLED_OFF.search(head):
+        return "cancelled"
+    if _QUORUM_ONLY.search(head[:300]):
+        return "quorum"
+    return None
+
+
 def plain_items(items):
     """A portal's agenda items (name, desc, votes' motions, children) with
     every text run through plain(). Returns new objects; safe to run twice."""

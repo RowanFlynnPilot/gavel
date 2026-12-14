@@ -40,6 +40,7 @@ from .config import (AGENDA_RETRY_DAYS, MINUTES_ADAPTERS, PORTAL_ADAPTERS, PORTA
                      load_instance, setup_logging)
 from .errors import AdapterStructureError, TranscriptAuthError, UpstreamUnavailableError
 from .output import save_summary
+from .textutil import notice_kind
 from .state import (clear_injected, load_state, mark_processed,
                     prune_orphan_summaries, save_state)
 from .transcripts import NoCaptionsError, build_whisper_hint, fetch_transcript
@@ -700,6 +701,10 @@ def fetch_unrecorded_new(cfg: InstanceConfig, source_key: str, state: dict,
             if not agenda:
                 print(f"  [skip]  No agenda text: {title}")
                 unread.note(meeting_id, title, source_key, m["date"], m["url"])
+                continue
+            kind = notice_kind(agenda)
+            if kind:
+                print(f"  [skip]  A {kind} notice, not a meeting: {title}")
                 continue
             print(f"  [claude]  Summarizing from agenda ({len(agenda):,} chars)...")
             summary = summarize.summarize_from_agenda(agenda, title, m["url"], **common)

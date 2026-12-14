@@ -89,10 +89,15 @@ def scheduled(jur: Jurisdiction, start: date, end: date) -> list[dict]:
     return [out[k] for k in sorted(out)]
 
 
+_PART = re.compile(r"\b(?:pt|part)\.?\s*\d+\b", re.I)    # a long meeting posted as "... Pt.2"
+
+
 def _body(name: str, jur: Jurisdiction) -> frozenset[str]:
     """The words that name a body, plural or not: the county's "Environmental
-    Resources Committee" is the recording's "Environmental Resource Committee"."""
-    return frozenset(w[:-1] if len(w) > 4 and w.endswith("s") else w for w in body_words(name, jur))
+    Resources Committee" is the recording's "Environmental Resource Committee".
+    Which part of a recording a card is says nothing about the body."""
+    return frozenset(w[:-1] if len(w) > 4 and w.endswith("s") else w
+                     for w in body_words(_PART.sub(" ", name), jur))
 
 
 def _covers(name: str, title: str, jur: Jurisdiction) -> bool:
