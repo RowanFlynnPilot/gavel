@@ -435,6 +435,10 @@ class EnteredMeetingsTest(unittest.TestCase):
                          [("2820261123", "Joint Budget Workshop", "2026-11-23")], "the February one is not held yet")
         self.assertTrue(got[0]["url"].endswith("Agenda/_11232026-1990"))
 
+    def test_a_named_day_inside_the_look_back_is_listed_once(self):
+        got = ac.list_unrecorded(self.cfg | {"unrecorded": ["Metro Police Oversight Board"]}, date(2026, 11, 1), today=TODAY)
+        self.assertEqual([m["id"] for m in got].count("2820261123"), 1)
+
     def test_a_day_with_no_agenda_under_that_heading_is_an_error(self):
         self.cfg["unrecorded_meetings"] = [{"body": "Metro Police Oversight Board", "date": "2026-11-24"}]
         with self.assertRaisesRegex(AdapterStructureError, "2026-11-24"):

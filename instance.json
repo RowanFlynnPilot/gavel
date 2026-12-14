@@ -352,7 +352,10 @@
         "days_ahead": 60,
         "unrecorded": [
           "Mountain Bay Metropolitan Police Oversight Board",
-          "S.A.F.E.R. Board of Directors"
+          "S.A.F.E.R. Board of Directors",
+          "Mountain Bay Metropolitan Police Commission",
+          "S.A.F.E.R. Fire Commission",
+          "Everest Metro Police Joint Finance Committee"
         ],
         "own_channels": {
           "S.A.F.E.R. Board of Directors": "https://www.youtube.com/@SAFERFD/videos"
@@ -366,6 +369,10 @@
           {
             "body": "Plan Commission",
             "date": "2026-11-09"
+          },
+          {
+            "body": "S.A.F.E.R. Board of Directors",
+            "date": "2026-10-13"
           }
         ],
         "fallback_rules": [

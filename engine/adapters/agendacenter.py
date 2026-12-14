@@ -190,7 +190,8 @@ def list_unrecorded(agendas_cfg: dict, since: date, today: date | None = None) -
                 d = date(int(day[:4]), int(day[4:6]), int(day[6:]))
                 if since <= d <= today:
                     out.append({"id": unrecorded_id(cat, day), "name": heading, "date": d.isoformat(), "url": url})
-    out += _entered(agendas_cfg, today)
+    listed = {m["id"] for m in out}
+    out += [m for m in _entered(agendas_cfg, today) if m["id"] not in listed]
     return sorted(out, key=lambda m: (m["date"], m["name"]))
 
 
