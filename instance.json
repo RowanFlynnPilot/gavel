@@ -851,6 +851,14 @@
         "fetch_from": "residential",
         "base": "https://villageofmaine.org",
         "portal": "https://villageofmaine.org/agendas-minutes/",
+        "fallback_rules": [
+          {
+            "name": "Board of Trustees Meeting",
+            "weekday": 0,
+            "nth": 2,
+            "time": ""
+          }
+        ],
         "minutes_upgrade_window_days": 90,
         "days_ahead": 60
       },
