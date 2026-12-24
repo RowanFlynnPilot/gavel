@@ -370,6 +370,12 @@ def process_portal_meeting(cfg: InstanceConfig, source_key: str, m: dict,
         print(f"  [skip]  No agenda text: {title}")
         unread.note(meeting_id, title, source_key, m["date"], m["url"])
         return False
+    kind = notice_kind(agenda_text)
+    if kind:
+        # What the portal lists as a meeting is a notice that one is called off, or
+        # that members may be in one place with no business done. No minutes follow.
+        print(f"  [skip]  A {kind} notice, not a meeting: {title}")
+        return False
 
     civic_data = None
     if jur.agendas_adapter in VOTE_ADAPTERS:

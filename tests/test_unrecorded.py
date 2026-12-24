@@ -540,6 +540,10 @@ class NoticeTest(unittest.TestCase):
                 ("MEETING NOTICE THIS MEETING HAS BEEN\nCANCELLED DUE TO LACK OF AGENDA ITEMS.", "cancelled"),
                 ("BOARD OF TRUSTEES NOTICE OF QUORUM Notice is hereby given that there may be a quorum", "quorum"),
                 ("BOARD OF TRUSTEES AND OTHER COMMITTEE MEMBERS NOTICE OF POSSIBLE QUORUM Wednesday", "quorum"),
+                ("Regular meeting Agenda Monday, December 7, 2026 at 8:00am District Office 1. Pursuant to Wis. Statute "
+                 "19.84, notice is hereby given that five or more school board members may be attending the Agenda "
+                 "Planning Meeting. The board members attending will not convene nor conduct any board business.", "quorum"),
+                ("AGENDA Call to order. Board members may attend by telephone. Approval of minutes.", None),
                 ("OFFICIAL MEETING AGENDA OF THE FINANCE COMMITTEE Monday, March 16, 2026. A quorum of members from "
                  "other Village governmental bodies may attend the above meeting.", None),
                 ("OFFICIAL MEETING AGENDA " + "Call to order. Roll call. " * 30 + "Cancellation notice for the Dec. 28 meeting.", None),

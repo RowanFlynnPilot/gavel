@@ -20,6 +20,9 @@ def plain(text) -> str:
 
 _CALLED_OFF = re.compile(r"has\s+been\s+cancel+ed|cancel+ation\s+notice|meeting\s+cancel+ed", re.I)
 _QUORUM_ONLY = re.compile(r"notice\s+of\s+(?:a\s+)?(?:possible\s+)?quorum", re.I)
+# "five or more board members may be attending ... will not convene nor conduct any board business"
+_MAY_ATTEND = re.compile(r"members?\s+may\s+(?:be\s+)?(?:attend(?:ing)?|present)\b.{0,300}?"
+                         r"\b(?:will\s+not|not)\s+(?:convene|conduct|take\s+(?:any\s+)?action)", re.I)
 
 
 def notice_kind(text) -> str | None:
@@ -33,7 +36,7 @@ def notice_kind(text) -> str | None:
     head = " ".join(text.split())[:500] if isinstance(text, str) else ""
     if _CALLED_OFF.search(head):
         return "cancelled"
-    if _QUORUM_ONLY.search(head[:300]):
+    if _QUORUM_ONLY.search(head[:300]) or _MAY_ATTEND.search(head):
         return "quorum"
     return None
 

@@ -150,6 +150,14 @@ class ProcessTest(PipelineTestCase):
         self.assertEqual(kw["meeting_date"], RECENT.replace("-", ""))
         self.assertEqual(self.saved, [("dg_77", "minutes")])
 
+    def test_a_notice_that_members_may_attend_something_is_not_a_meeting(self):
+        self.use(FakeAdapter(agenda="Regular meeting Agenda. Notice is hereby given that five or more school board "
+                                    "members may be attending the planning meeting. The board members attending "
+                                    "will not convene nor conduct any board business.", minutes=None))
+        self.assertFalse(pipeline.process_portal_meeting(self.cfg, "district", self.M, self.state))
+        self.assertEqual(self.state["processed"], {})
+        self.from_agenda.assert_not_called()
+
     def test_nothing_posted_yet_is_not_marked_processed(self):
         self.use(FakeAdapter(agenda=None, minutes=None))
         self.assertFalse(pipeline.process_portal_meeting(self.cfg, "district", self.M, self.state))
