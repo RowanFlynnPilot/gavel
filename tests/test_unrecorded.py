@@ -563,3 +563,45 @@ class NoticeTest(unittest.TestCase):
             got = ac.fetch_upcoming({"base": BASE, "fallback_rules": [rule]}, "elm", 20)
         self.assertEqual([(m["date"], m["name"]) for m in got if m["date"] <= days[2].isoformat()],
                          [(days[2].isoformat(), "Public Works Committee")])
+
+
+class BotChallengeTest(unittest.TestCase):
+    """A site that starts checking for a browser has stopped answering the
+    tracker. It is not a changed layout, and it must not stop the run."""
+
+    PAGE = ('<!DOCTYPE html><html><head><title>Just a moment&hellip;</title>'
+            '<script id="anubis_challenge" type="application/json">{}</script></head>'
+            '<body><p>Checking your browser. This usually takes a few seconds.</p></body></html>')
+
+    def setUp(self):
+        from engine import net
+        self.net = net
+        ac._page_cache.clear()
+        ac._page_errors.clear()
+        self.addCleanup(ac._page_cache.clear)
+        self.addCleanup(ac._page_errors.clear)
+        resp = mock.Mock(status_code=200, text=self.PAGE, headers={"Content-Type": "text/html; charset=utf-8"})
+        p = mock.patch.object(net.requests, "get", return_value=resp)
+        self.got = p.start()
+        self.addCleanup(p.stop)
+
+    def test_the_page_is_no_answer_and_is_asked_for_once(self):
+        from engine.errors import UpstreamUnavailableError
+        with self.assertRaisesRegex(UpstreamUnavailableError, "browser check"):
+            self.net.get("https://elmwood.example/agendacenter")
+        self.assertEqual(self.got.call_count, 1, "asking again does not get past a challenge")
+        self.assertFalse(self.net.is_challenge("<html><title>Agenda Center</title><h2>Plan Commission</h2></html>"))
+
+    def test_the_upcoming_list_comes_from_the_regular_schedule_and_says_why(self):
+        today = date.today()
+        rule = {"name": "Plan Commission", "weekday": today.weekday(), "nth": (today.day - 1) // 7 + 1, "time": "6:00 PM"}
+        with mock.patch("builtins.print"):
+            got = ac.fetch_upcoming({"base": BASE, "fallback_rules": [rule]}, "elm", 20)
+        self.assertIn((today.isoformat(), "Plan Commission"), [(m["date"], m["name"]) for m in got])
+        self.assertIn("browser check", ac.page_error(BASE))
+
+    def test_the_unrecorded_bodies_wait_instead_of_reading_as_a_changed_page(self):
+        from engine.errors import UpstreamUnavailableError
+        cfg = _config().by_key["elm"].agendas
+        with mock.patch("builtins.print"), self.assertRaisesRegex(UpstreamUnavailableError, "browser check"):
+            ac.list_unrecorded(cfg, date.today() - timedelta(days=14))

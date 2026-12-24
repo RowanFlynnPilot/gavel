@@ -766,6 +766,13 @@ caption retry (14 days), BoardBook recording match
   once in `engine.upcoming`: that jurisdiction keeps its last-known-good
   future meetings and the run continues (an outage is not drift, exit 0).
   Structure drift also keeps last-known-good, then still exits 1.
+- A site answers with a browser check (Anubis, Cloudflare: "Just a
+  moment…") → UpstreamUnavailableError from `engine.net.get`, asked for
+  once. It is the site declining automated readers, never a changed layout,
+  and the tracker does not solve or work around it. Weston's AgendaCenter
+  began doing this about Dec. 20, 2026: its upcoming list comes from
+  `fallback_rules` alone, its unrecorded bodies and agenda previews wait,
+  and `engine.health` counts the site as not answering.
 - YouTube bot-block/cookie expiry → TranscriptAuthError naming the
   jurisdiction; reported in a loud block at the end; exit 1. Distinct from
   NoCaptionsError (→ agenda fallback, normal).

@@ -80,6 +80,14 @@ def fetch_for_jurisdiction(cfg: InstanceConfig, key: str) -> list[dict] | None:
             logger.warning("%s upcoming: %s", key, e)
             NO_ANSWER[key] = str(e)
             return None
+        if adapter_name == "agendacenter":
+            # Its list is still built, from the regular schedule, when the
+            # agenda page gives nothing; the reason is kept so the board's
+            # site is counted as not answering.
+            from .adapters import agendacenter
+            err = agendacenter.page_error(a["base"])
+            if err:
+                NO_ANSWER[key] = err
 
     return entries
 
@@ -131,7 +139,7 @@ def update_upcoming(cfg: InstanceConfig, data_path: Path | None = None,
             fresh = None
         # Source health is kept for real runs only (the default data file).
         if track_health and cfg.jurisdiction(key).agendas_adapter != "rule_schedule":
-            health.note(key, "upcoming", None if fresh is not None else NO_ANSWER.get(key, "no answer"))
+            health.note(key, "upcoming", NO_ANSWER.get(key) if fresh is not None else NO_ANSWER.get(key, "no answer"))
         payload[key] = fresh if fresh is not None else _last_known_good(key, previous)
 
     if previews != "off":

@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 # Cache the page HTML for multiple lookups in one run, keyed by base URL.
 _page_cache: dict[str, str] = {}
+_page_errors: dict[str, str] = {}
 
 
 def _fetch_page(base: str) -> str:
@@ -42,7 +43,13 @@ def _fetch_page(base: str) -> str:
     except UpstreamUnavailableError as e:
         print(f"   [warn]  AgendaCenter fetch failed: {e}")
         _page_cache[base] = ""
+        _page_errors[base] = str(e)
     return _page_cache[base]
+
+
+def page_error(base: str) -> str | None:
+    """Why the agenda page gave nothing this run, or None if it answered."""
+    return _page_errors.get(base)
 
 
 def _sections(html: str):
@@ -144,7 +151,8 @@ def _categories(agendas_cfg: dict, names: list[str] | None = None) -> dict[str, 
         return {}
     html = _fetch_page(agendas_cfg["base"])
     if not html:
-        return {}
+        raise UpstreamUnavailableError(page_error(agendas_cfg["base"])
+                                       or f"AgendaCenter at {agendas_cfg['base']}: the agenda page is empty")
     on_page = {_squash(h): (cat, re.sub(r"\s+", " ", h).strip()) for cat, h in
                re.findall(r'aria-controls="category-panel-(\d+)"[^>]*>([^<]+)</h2>', html)}
     missing = [n for n in names if _squash(n) not in on_page]
