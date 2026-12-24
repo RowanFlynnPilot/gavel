@@ -2923,8 +2923,14 @@ function Tracker() {
                   {BUILD_STAMP && <> <span aria-hidden="true">·</span> UPDATED {BUILD_STAMP}</>}
                 </div>
                 <div style={{ fontFamily: FONT_BODY, fontSize: "12px", color: "#666", lineHeight: 1.55 }}>
+                  {/* A dozen linked names run to five lines and leave the list one card on a
+                      laptop. From GROUP_FROM boards up the note counts them; the "How this
+                      works" page, linked below, names each one. */}
                   Coverage of{" "}
-                  {JURISDICTIONS.flatMap((j, i, arr) => {
+                  {JURISDICTIONS.length >= GROUP_FROM && ABOUT_URL
+                    ? <>{JURISDICTIONS.length} {JURISDICTIONS.some(x => _groupOf(x) === "Schools")
+                        ? "local governments and school boards'" : "local governments'"}</>
+                    : JURISDICTIONS.flatMap((j, i, arr) => {
                     const sc = SOURCE_CONFIG[j.key];
                     const link = (
                       <a key={j.key} href={sc.channel} target="_blank" rel="noreferrer"
