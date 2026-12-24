@@ -34,6 +34,7 @@ from pathlib import Path
 
 from .adapters import for_jurisdiction, get_adapter
 from .pdftext import was_scanned
+from .textutil import notice_kind
 from .portal_cache import is_residential
 from .claude import call_claude
 from .config import CLAUDE_MODEL_AGENDA, InstanceConfig, UPCOMING_JSON
@@ -276,6 +277,7 @@ def attach(cfg: InstanceConfig, payload: dict[str, list], generate: bool = True,
     stats = {"attached": 0, "generated": 0, "deferred": 0, "failed": 0}
     recheck = timedelta(hours=PREVIEW_RECHECK_HOURS)
     claude_down = False
+    notices: set[int] = set()
 
     for entries in payload.values():
         for entry in entries:
@@ -296,6 +298,16 @@ def attach(cfg: InstanceConfig, payload: dict[str, list], generate: bool = True,
                     logger.warning("preview: agenda fetch failed for %s %s: %s",
                                    entry["source"], entry["name"], e)
                     text = None
+                kind = notice_kind(text) if text else None
+                if kind:
+                    # Listed like a meeting, but the document says it is called off, or
+                    # that members may be in one place with no business done.
+                    rec = {"source": entry["source"], "date": entry["date"], "name": entry["name"],
+                           "checked": stamp, "notice": kind}
+                    cache[key] = rec
+                    text = None
+                elif text:
+                    rec.pop("notice", None)        # a real agenda has since replaced the notice
                 if text:
                     digest = hashlib.sha1(f"{PROMPT_VERSION}\n{text}".encode("utf-8")).hexdigest()
                     rec.update(source=entry["source"], date=entry["date"], name=entry["name"])
@@ -329,6 +341,9 @@ def attach(cfg: InstanceConfig, payload: dict[str, list], generate: bool = True,
                             else:
                                 stats["failed"] += 1
                     cache[key] = rec
+            if rec.get("notice"):
+                notices.add(id(entry))
+                continue
             if rec.get("preview"):
                 entry["preview"] = rec["preview"]
                 if cfg.issues and "issues" in rec["preview"]:
@@ -336,6 +351,11 @@ def attach(cfg: InstanceConfig, payload: dict[str, list], generate: bool = True,
                     entry["preview"] = {**rec["preview"],
                                         "issues": clean_issues(rec["preview"]["issues"], cfg.issues)}
                 stats["attached"] += 1
+
+    for key, entries in payload.items():
+        if any(id(e) in notices for e in entries):
+            payload[key] = [e for e in entries if id(e) not in notices]
+    stats["notices"] = len(notices)
 
     if generate:
         # Meetings that have passed don't need their cache entry any more.

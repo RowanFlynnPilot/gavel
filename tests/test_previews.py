@@ -188,6 +188,26 @@ class AttachTest(PreviewTestCase):
         self.assertEqual(stats["attached"], 1)
         self.assertEqual(self.cache.read_bytes(), before)
 
+    def test_a_notice_listed_like_a_meeting_leaves_the_upcoming_list(self):
+        notice = ("Regular meeting Agenda. Notice is hereby given that five or more school board members may be "
+                  "attending the planning meeting. The board members attending will not convene nor conduct any "
+                  "board business. " * 3)
+        payload = {"city": [_entry(name="Directors' Attendance"), _entry(name="Common Council")]}
+        stats, _, claude = self.attach(payload, text=lambda cfg, e: notice if "Attendance" in e["name"] else AGENDA)
+        self.assertEqual([e["name"] for e in payload["city"]], ["Common Council"])
+        self.assertEqual((stats["notices"], claude.call_count), (1, 1), "no call is spent on a notice")
+        self.assertEqual(previews.load_seen(previews.seen_path(self.cache)).__len__(), 1,
+                         "a notice is not an agenda read before a meeting")
+        # A publish-only run, which fetches nothing, leaves it out too.
+        payload = {"city": [_entry(name="Directors' Attendance"), _entry(name="Common Council")]}
+        self.attach(payload, generate=False, now=NOW + timedelta(hours=1))
+        self.assertEqual([e["name"] for e in payload["city"]], ["Common Council"])
+        # A real agenda posted in its place brings the meeting back.
+        payload = {"city": [_entry(name="Directors' Attendance")]}
+        self.attach(payload, now=NOW + timedelta(days=1))
+        self.assertEqual(len(payload["city"]), 1)
+        self.assertIn("preview", payload["city"][0])
+
     def test_stale_preview_on_a_carried_over_record_is_dropped(self):
         entry = _entry()
         entry["preview"] = {"overview": "old"}

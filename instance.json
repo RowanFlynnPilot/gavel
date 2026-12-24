@@ -1038,7 +1038,10 @@
         "Pat Kage (Zoning Board of Appeals Chairman)"
       ],
       "calendar_url": "https://townofstettin.org/calendar",
-      "expected_lag_days": 45
+      "expected_lag_days": 45,
+      "lag_days_by_body": {
+        "special town meeting": 120
+      }
     },
     {
       "key": "schofield",

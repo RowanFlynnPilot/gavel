@@ -557,6 +557,11 @@ agendas and minutes"; without Tesseract, save a .txt). Readers' links go
   `textutil.notice_kind` reads the opening of the file, and neither becomes
   an upcoming meeting, a preview or an unrecorded body's card (a cancelled
   regular meeting is not projected from `fallback_rules` either).
+  Every portal-first board gets the same reading: `pipeline.process_portal_meeting`
+  makes no card from a notice, and `previews.attach` takes one off the
+  upcoming list once its document is read, which is within `PREVIEW_DAYS`
+  of its date (`notice` in `data/previews.json`). A notice that "members may
+  be attending" something and "will not convene" counts as a quorum notice.
   `own_channels` (`{heading: channel}`)
   is for an unrecorded body that records itself (the fire district):
   `fetch_transcripts.find_own_channel_matches` gives an agenda-only card the

@@ -283,6 +283,13 @@ Rules:
     return result
 
 
+# A one-line special meeting notice ("Board will meet to work on 2027 budget")
+# used to come back padded with why it matters and what residents would see.
+THIN_AGENDA_RULE = ("A short notice gets a short summary. When the document says only a line or two about the "
+                    "meeting's business, say that in one sentence and stop: do not add why it matters, what "
+                    "residents can see, learn or do there, or anything else the document does not say")
+
+
 def summarize_from_agenda(agenda_text: str, title: str, url: str, *,
                           org_label: str, region: str, jurisdiction: str,
                           meeting_id: str, issues: list[dict] | None = None) -> dict:
@@ -297,7 +304,7 @@ YouTube: {url}{issues_block(issues)}
 Below is the text of the official meeting agenda. Produce a JSON object with this exact structure - no markdown, no preamble, just valid JSON:
 
 {{
-  "overview": "2-4 short sentences, factual, starting with 'Based on the published agenda,' describing what this meeting was scheduled to address and its significance to the community.",
+  "overview": "1-4 short sentences, factual, starting with 'Based on the published agenda,' describing what this meeting was scheduled to address.",
   "committee": "exact committee or board name",
   "presiding": "",
   "agenda": [
@@ -319,6 +326,7 @@ Rules:
 - CRITICAL: This is an AGENDA, not a transcript. You do NOT know what actually happened. Use tentative/scheduled language throughout.
 - Do NOT say items were "approved", "discussed", or "decided" - say they were "scheduled for action", "set for discussion", etc.
 - Base your response ONLY on what the agenda says - do not invent outcomes or votes
+- {THIN_AGENDA_RULE}
 - Include all substantive agenda items in both agenda[] and discussions[]
 - Skip purely procedural items (call to order, roll call, adjournment)
 - NEVER use placeholder text like [AGENDA_ITEM_NAME], [TBD], [INSERT], etc.
@@ -459,7 +467,7 @@ IMPORTANT: This is an AGENDA only — no recording exists. Use tentative languag
 Produce a JSON object with this exact structure and nothing else:
 
 {{
-  "overview": "2-4 short sentences starting with 'Based on the published agenda,' describing what this meeting was scheduled to address and its significance for the school district. Mention key action items and any notable topics.",
+  "overview": "1-4 short sentences starting with 'Based on the published agenda,' describing what this meeting was scheduled to address. Mention key action items and any notable topics.",
   "committee": "the meeting type (e.g. Regular Meeting, Committee of the Whole, Special Meeting)",
   "agenda": [
     {{"time": "N/A", "item": "agenda item description"}}
