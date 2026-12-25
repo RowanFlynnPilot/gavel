@@ -5,7 +5,7 @@
     "newsroom_url": "https://wausaupilotandreview.com",
     "region": "the Wausau, Wisconsin area",
     "timezone": "America/Chicago",
-    "max_meetings": 80,
+    "max_meetings": 120,
     "date_cutoff": "20260428",
     "skip_ids": [
       "eIjwnwe6aBE",
@@ -615,7 +615,6 @@
     },
     {
       "key": "mosinee_schools",
-      "hidden": true,
       "name": "Mosinee School Board",
       "filter_label": "Mosinee Schools",
       "short": "SCHOOL",
@@ -664,7 +663,6 @@
     },
     {
       "key": "mosinee",
-      "hidden": true,
       "name": "City of Mosinee",
       "filter_label": "Mosinee",
       "short": "CITY",
@@ -727,7 +725,6 @@
     },
     {
       "key": "rothschild",
-      "hidden": true,
       "name": "Village of Rothschild",
       "filter_label": "Rothschild",
       "short": "VILLAGE",
@@ -837,7 +834,6 @@
     },
     {
       "key": "maine",
-      "hidden": true,
       "name": "Village of Maine",
       "filter_label": "Village of Maine",
       "short": "VILLAGE",
@@ -882,7 +878,6 @@
     },
     {
       "key": "rib_mountain",
-      "hidden": true,
       "name": "Village of Rib Mountain",
       "filter_label": "Rib Mountain",
       "short": "VILLAGE",
@@ -990,7 +985,6 @@
     },
     {
       "key": "stettin",
-      "hidden": true,
       "name": "Town of Stettin",
       "filter_label": "Town of Stettin",
       "short": "TOWN",
