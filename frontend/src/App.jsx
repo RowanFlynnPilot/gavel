@@ -82,6 +82,9 @@ let BUILD_STAMP   = "";
 // The "How this works" page (engine.about), written beside the meeting pages
 // when the instance has them; "" when it has none.
 let ABOUT_URL     = "";
+// The email service's sign-up form for meeting alerts (instance.json
+// alerts.signup_url). No link is shown without one.
+let ALERTS_URL    = "";
 let TITLE_LINE_1  = "";
 let TITLE_LINE_2  = "";
 let GOV_COUNT_WORD = "";
@@ -184,6 +187,7 @@ function _applyConfig(config, meetings, upcoming) {
   THEME         = config.theme;
   JURISDICTIONS = config.jurisdictions;
   ISSUES        = Array.isArray(config.issues) ? config.issues : [];
+  ALERTS_URL    = (config.alerts && typeof config.alerts.signup_url === "string" && config.alerts.signup_url) || "";
   // A meeting or an upcoming list from a board that isn't in instance.json
   // has no name, color or avatar to draw with, and one such record used to
   // blank the whole page. It is left out and the rest is shown.
@@ -2922,6 +2926,15 @@ function Tracker() {
                   {NEW_COUNT} NEW <span aria-hidden="true">·</span> {MEETING_COUNT} TOTAL
                   {BUILD_STAMP && <> <span aria-hidden="true">·</span> UPDATED {BUILD_STAMP}</>}
                 </div>
+                {ALERTS_URL && (
+                  <div style={{ marginBottom: "6px" }}>
+                    <a href={ALERTS_URL} target="_blank" rel="noreferrer"
+                       onClick={() => track("Alert Signup", { source: "all" })}
+                       style={{ fontFamily: FONT_BODY, fontSize: "13px", fontWeight: 600, color: "var(--primary-readable)", textDecoration: "underline" }}>
+                      Get meeting alerts by email
+                    </a>
+                  </div>
+                )}
                 <div style={{ fontFamily: FONT_BODY, fontSize: "12px", color: "#666", lineHeight: 1.55 }}>
                   {/* A dozen linked names run to five lines and leave the list one card on a
                       laptop. From GROUP_FROM boards up the note counts them; the "How this

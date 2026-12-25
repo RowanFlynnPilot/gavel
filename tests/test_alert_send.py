@@ -26,7 +26,7 @@ TODAY = date(2027, 3, 23)
 ISSUES = [{"key": "roads", "label": "Roads & Transportation"}, {"key": "budget", "label": "Budgets & Spending"}]
 ALERTS = {"service": "brevo", "sender_name": "Riverton Ledger", "sender_email": "alerts@ledger.example",
           "postal_address": "1 Main St., Riverton, WI 54000",
-          "lists": {"board:county": 3, "board:schools": 4, "issue:roads": 9}}
+          "segments": {"board:county": 3, "board:schools": 4, "issue:roads": 9}}
 
 
 def cfg(**alerts) -> InstanceConfig:
@@ -70,7 +70,7 @@ class CampaignTest(unittest.TestCase):
     def test_it_goes_to_the_lists_of_what_its_items_match_each_once(self):
         made = snd.campaign(cfg(), [entry("a"), entry("b", source="schools", issues=("roads",))], TODAY)
         body = made["body"]
-        self.assertEqual(body["recipients"], {"listIds": [3, 4, 9]})
+        self.assertEqual(body["recipients"], {"segmentIds": [3, 4, 9]})
         self.assertEqual(made["audience"], ["board:county", "board:schools", "issue:roads"])
         self.assertEqual(made["ids"], ["a", "b"])
         self.assertEqual(body["sender"], {"name": "Riverton Ledger", "email": "alerts@ledger.example"})
@@ -87,7 +87,7 @@ class CampaignTest(unittest.TestCase):
 
     def test_an_issue_with_no_list_is_not_in_the_audience(self):
         made = snd.campaign(cfg(), [entry("a", issues=("budget",))], TODAY)
-        self.assertEqual(made["body"]["recipients"], {"listIds": [3]})
+        self.assertEqual(made["body"]["recipients"], {"segmentIds": [3]})
         self.assertEqual(made["audience"], ["board:county"])
 
     def test_a_test_send_goes_to_the_one_list_named(self):
@@ -101,7 +101,7 @@ class CampaignTest(unittest.TestCase):
         self.assertIn("a", str(caught.exception))
 
     def test_an_item_no_list_could_reach_is_left_out(self):
-        kept = snd.reachable(cfg(lists={"issue:roads": 9}),
+        kept = snd.reachable(cfg(segments={"issue:roads": 9}),
                              [entry("a"), entry("b", issues=("budget",))])
         self.assertEqual([e["id"] for e in kept], ["a"])
 
@@ -302,11 +302,11 @@ class ConfigTest(unittest.TestCase):
         return str(caught.exception)
 
     def test_only_a_known_board_or_issue_may_have_a_list(self):
-        self.assertIn("board:nowhere", self.bad(lists={"board:nowhere": 3}))
+        self.assertIn("board:nowhere", self.bad(segments={"board:nowhere": 3}))
 
     def test_a_list_id_is_a_positive_whole_number(self):
-        self.assertIn("list id", self.bad(lists={"board:county": "3"}))
-        self.assertIn("list id", self.bad(lists={"board:county": 0}))
+        self.assertIn("segment id", self.bad(segments={"board:county": "3"}))
+        self.assertIn("segment id", self.bad(segments={"board:county": 0}))
 
     def test_the_send_hour_is_a_whole_hour_of_the_day(self):
         for bad in (24, -1, 6.5, "6", True):

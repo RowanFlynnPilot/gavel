@@ -1,6 +1,6 @@
 # Alert sign-up form: wording and settings
 
-Draft, Dec. 11, 2026. Nothing here is live and no account exists yet. It is
+Draft, Dec. 11, 2026; the build section rewritten Dec. 24 after reading Brevo's documentation. Nothing here is live and no account exists yet. It is
 written for Brevo, the service recommended in the alerts proposal, and is
 ready to build the day there is an account. Items marked **[DECIDE]** are
 Shereen's or Rowan's.
@@ -97,46 +97,38 @@ link. Do not pre-tick anything: a person should get only what they chose.
 
 ## How it is built in Brevo
 
-Each checkbox has to do two things: put the person on that board's or
-issue's **list** (who the message goes to), and set a yes-or-no **field** on
-their record (which items they see inside it). The tracker's sender expects
-these exact field names.
+Each checkbox sets one yes-or-no **field** on the person's record, and
+nothing else. For each field Brevo keeps a **segment** of the people whose
+field is yes; the day's email goes to the segments of what its items match,
+and the marks around each item read the same field. (The first draft of
+this page paired every box with a list. Brevo's form has no box that both
+sets a field and joins a list, so that plan would have shown every choice
+twice.)
 
-| Checkbox | List name | Field (yes/no) | Name in `alerts.lists` |
-|---|---|---|---|
-| Marathon County | Alerts: Marathon County | `BOARD_MARATHON` | `board:marathon` |
-| City of Wausau | Alerts: City of Wausau | `BOARD_WAUSAU` | `board:wausau` |
-| Village of Weston | Alerts: Village of Weston | `BOARD_WESTON` | `board:weston` |
-| Wausau School Board | Alerts: Wausau School Board | `BOARD_SCHOOL_BOARD` | `board:school_board` |
-| Village of Kronenwetter | Alerts: Village of Kronenwetter | `BOARD_KRONENWETTER` | `board:kronenwetter` |
-| DC Everest School Board | Alerts: DC Everest School Board | `BOARD_DC_EVEREST` | `board:dc_everest` |
-| City of Mosinee | Alerts: City of Mosinee | `BOARD_MOSINEE` | `board:mosinee` |
-| Village of Rothschild | Alerts: Village of Rothschild | `BOARD_ROTHSCHILD` | `board:rothschild` |
-| Village of Maine | Alerts: Village of Maine | `BOARD_MAINE` | `board:maine` |
-| Village of Rib Mountain | Alerts: Village of Rib Mountain | `BOARD_RIB_MOUNTAIN` | `board:rib_mountain` |
-| Town of Stettin | Alerts: Town of Stettin | `BOARD_STETTIN` | `board:stettin` |
-| City of Schofield | Alerts: City of Schofield | `BOARD_SCHOFIELD` | `board:schofield` |
-| Taxes & Fees | Alerts: Taxes & Fees | `ISSUE_TAXES_FEES` | `issue:taxes_fees` |
-| Borrowing & Debt | Alerts: Borrowing & Debt | `ISSUE_BORROWING_DEBT` | `issue:borrowing_debt` |
-| Budgets & Spending | Alerts: Budgets & Spending | `ISSUE_BUDGETS_SPENDING` | `issue:budgets_spending` |
-| Growth & Development | Alerts: Growth & Development | `ISSUE_GROWTH_DEVELOPMENT` | `issue:growth_development` |
-| Zoning & Land Use | Alerts: Zoning & Land Use | `ISSUE_ZONING_LAND_USE` | `issue:zoning_land_use` |
-| Roads & Transportation | Alerts: Roads & Transportation | `ISSUE_ROADS_TRANSPORTATION` | `issue:roads_transportation` |
-| Public Safety | Alerts: Public Safety | `ISSUE_PUBLIC_SAFETY` | `issue:public_safety` |
-| Water & Utilities | Alerts: Water & Utilities | `ISSUE_WATER_UTILITIES` | `issue:water_utilities` |
-| Parks & Recreation | Alerts: Parks & Recreation | `ISSUE_PARKS_RECREATION` | `issue:parks_recreation` |
-| Environment & Energy | Alerts: Environment & Energy | `ISSUE_ENVIRONMENT_ENERGY` | `issue:environment_energy` |
-| Health & Human Services | Alerts: Health & Human Services | `ISSUE_HEALTH_HUMAN_SERVICES` | `issue:health_human_services` |
-| Schools & Learning | Alerts: Schools & Learning | `ISSUE_SCHOOLS_LEARNING` | `issue:schools_learning` |
-| Public Building Projects | Alerts: Public Building Projects | `ISSUE_BUILDINGS_FACILITIES` | `issue:buildings_facilities` |
-| Government Staffing & Pay | Alerts: Government Staffing & Pay | `ISSUE_STAFFING_PAY` | `issue:staffing_pay` |
-| Elections & Open Government | Alerts: Elections & Open Government | `ISSUE_GOVERNMENT_ELECTIONS` | `issue:government_elections` |
+`python -m engine.alert_setup` lists what the account needs, from
+instance.json: every published board and every issue, its field
+(`BOARD_WAUSAU`, `ISSUE_ROADS_TRANSPORTATION`) and its segment ("Alerts: City
+of Wausau"). With `--apply` and a setup key it makes the missing fields and
+segments, plus one folder and one list named "Meeting alerts", and prints
+the `segments` block for instance.json. It is safe to run again, and is run
+again when a board is published or the issue list changes. `--form` prints
+the boxes in the order below.
 
-The field names come from `engine.alert_send.attribute`. If a board or
-issue key ever changes, its field name changes with it.
+Building the form, in Brevo's form builder:
 
-Once the lists exist, Brevo gives each a number. Those numbers go into
-`instance.json` as the `alerts` block:
+1. Email field (required). No name field.
+2. A text block "Boards to follow", then one **Checkbox** block per board,
+   each tied to that board's field.
+3. A text block "Issues to follow, on any board", then one Checkbox block
+   per issue.
+4. At the Lists step, the one list "Meeting alerts".
+5. At Settings, "Double confirmation email".
+6. A **profile update form** with the same checkbox blocks. Its id goes in
+   `alerts.update_form`, so "Change what you follow" in each email opens it.
+
+Do not add Brevo's "Multi-list subscription" block: nothing reads lists.
+
+The `alerts` block, once the account exists:
 
 ```json
 "alerts": {
@@ -144,12 +136,21 @@ Once the lists exist, Brevo gives each a number. Those numbers go into
   "sender_name": "Wausau Pilot & Review",
   "sender_email": "[DECIDE]",
   "postal_address": "[DECIDE]",
-  "lists": { "board:wausau": 0, "issue:public_safety": 0 }
+  "signup_url": "https://... the form's address; the tracker links to it",
+  "update_form": "24-character id of the profile update form",
+  "segments": { "board:wausau": 0, "issue:public_safety": 0 }
 }
 ```
 
-A board is added to the form, and to `lists`, only when it is published. An
-item for a board or issue with no list is left out of the send.
+A board is added to the form, and to `segments`, only when it is published.
+An item for a board or issue with no segment is left out of the send.
+
+**Two keys, kept apart.** The workflow's `BREVO_API_KEY` secret is a
+Restricted key with Email campaigns set to All and Contacts set to None: it
+can send and cannot see a subscriber. `BREVO_SETUP_KEY` needs Contacts set
+to All to make fields and segments; it is set in the operator's own shell
+for the one setup command and is never a repo secret. Brevo switches off a
+key that has made no successful call in 90 days.
 
 ## Settings that matter
 
@@ -159,20 +160,24 @@ item for a board or issue with no list is left out of the send.
 - **No name field.** The alerts don't use one, and the less we hold the
   better.
 - **Nothing pre-ticked.**
-- **The update-profile form** (what "Change what you follow" opens) shows
-  the same 21 boxes, with the same list-and-field pairing.
-- **Unsubscribe** removes the person from every list, not one.
+- **The profile update form** (what "Change what you follow" opens) shows
+  the same boxes.
+- **Unsubscribe** stops every alert, not one board's.
 
 ## What the test account has to answer first
 
-1. Can one checkbox both add a person to a list and set the yes-or-no
-   field? If it cannot, is there a rule inside Brevo that copies one to the
-   other? The whole design rests on this.
-2. Does a person on two lists get one copy of a message sent to both?
-3. Do the footer's two links (`{{ unsubscribe }}`, `{{ update_profile }}`)
+1. Does a campaign made through the API reach a segment made through the
+   API (`recipients.segmentIds`)? Brevo documents both, not the two together.
+2. Does a person in two segments get one copy of a message sent to both?
+   Brevo says so of lists.
+3. Do the marks around an item read a field named in capitals
+   (`contact.BOARD_WAUSAU`)? Brevo's examples use lower-case names.
+4. Do the footer's two links (`{{ unsubscribe }}`, `{{ update_profile }}`)
    work in a message the tracker creates?
-4. Does unticking a box on the update-profile form take the person off
-   that list and clear the field?
+5. Does unticking a box on the profile update form clear the field, and so
+   take the person out of that segment?
+6. Is the free plan's segment and API access enough, or does this need a
+   paid plan?
 
 The staff test is: three staff addresses with different choices, one test
 send with `python -m engine.alert_send --test-list <id> --since <time>`,

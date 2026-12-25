@@ -187,16 +187,22 @@ WPR is Instance Zero and the permanent reference deployment.
 - `python -m engine.alert_send [--dry-run [--out-dir DIR]] [--since ISO-TIME]
   [--test-list ID]` — hands the alert email to Brevo, which sends it. Only an
   instance with an `alerts` block in instance.json (`{service: "brevo",
-  sender_name, sender_email, reply_to?, postal_address, send_hour?, lists: {"board:KEY" |
-  "issue:KEY": Brevo list id}}`, validated at load) does anything. Each item
+  sender_name, sender_email, reply_to?, postal_address, send_hour?, signup_url?,
+  update_form?, segments: {"board:KEY" | "issue:KEY": Brevo segment id}}`,
+  validated at load) does anything. Each item
   is wrapped in `{% if contact.BOARD_WAUSAU or contact.ISSUE_ROADS %}`: the
   yes-or-no fields on a subscriber's record (`alert_send.attribute`), so a
-  person sees only what they ticked; the message goes to the lists of what
-  its items match. The key is the `BREVO_API_KEY` secret, to be limited in
-  Brevo to email campaigns with no access to contacts. `data/alerts_sent.json`
-  records each send (time, campaign id, entry ids, names; no address): the
-  next send starts at the last, an entry is never sent twice, and the first
-  send needs `--since`. `--test-list` sends to one list and records nothing.
+  person sees only what they ticked; the message goes to the segments of what
+  its items match (a segment is the people whose field is yes, so a box on
+  the sign-up form sets one field and nothing else). `signup_url` is the
+  service's sign-up form: the frontend links to it under the list ("Get
+  meeting alerts by email", analytics event `Alert Signup`). `update_form`
+  is the form "Change what you follow" opens. The key is the `BREVO_API_KEY`
+  secret, to be limited in Brevo to email campaigns with no access to
+  contacts. `data/alerts_sent.json` records each send (time, campaign id,
+  entry ids, names; no address): the next send starts at the last, an entry
+  is never sent twice, and the first send needs `--since`. `--test-list`
+  sends to one list and records nothing.
   Any failure is an AlertSendError and exit 1. The workflow calls it with
   `--scheduled` after each deploy: at most one email a local day, with the
   first run at or after `alerts.send_hour` (default 6); with no send on
@@ -204,6 +210,18 @@ WPR is Instance Zero and the permanent reference deployment.
   mails out the weeks of entries already in the feed. The step commits and
   pushes `data/alerts_sent.json` at once. **WPR has no `alerts` block yet, so
   the step does nothing there.**
+- `python -m engine.alert_setup [--form] [--apply]` — what the Brevo account
+  needs for alerts, from instance.json: for every published board and every
+  issue (`alert_send.followable`) a yes-or-no field and a segment "Alerts:
+  <label>" of the people whose field is yes, plus one folder and list
+  "Meeting alerts" that the sign-up form adds everyone to. With no flag it
+  prints that and calls nothing; `--form` prints the form's boxes in order.
+  `--apply` makes what is missing (safe to run again; run it when a board is
+  published or the issue list changes) and prints the `segments` block for
+  instance.json. Its key is `BREVO_SETUP_KEY`, set in the operator's shell for
+  that command only, never a repo secret: it needs Contacts access, which the
+  workflow's sending key must not have. It never reads or changes a
+  subscriber. See docs/alert-signup-form.md.
 - `python -m engine.audit_votes [--json] [--root DIR]` — check every transcript
   summary's `votes` against the results the chair announced with a tally
   (`engine.vote_announcements`, found by code): lists announced results a
@@ -444,6 +462,7 @@ engine/
 ├── alerts.py            data/alerts.json: what is new enough to tell a subscriber
 ├── alert_mail.py        the alert email in pieces, for an email service to send
 ├── alert_send.py        the alert email handed to Brevo; data/alerts_sent.json
+├── alert_setup.py       the fields, list and segments the Brevo account needs
 ├── portal_votes.py      each member's vote from the portal, for recorded meetings
 ├── tipsheet.py          weekly reporter tip sheet (no API calls)
 ├── decisions.py         decisions a summary states with no vote listed for them

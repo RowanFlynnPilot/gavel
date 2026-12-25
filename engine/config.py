@@ -565,7 +565,7 @@ class InstanceConfig:
 
         # Optional: the email service the alert email is handed to
         # (engine.alert_send). `lists` maps what a subscriber can tick
-        # ("board:<key>", "issue:<key>") to the id of that service's list of
+        # ("board:<key>", "issue:<key>") to the id of that service's segment of
         # the people who ticked it. No key or address of a subscriber belongs
         # here: the service's key is a repo secret.
         self.alerts: dict = raw.get("alerts", {})
@@ -585,17 +585,25 @@ class InstanceConfig:
             hour = self.alerts.get("send_hour", 6)
             if isinstance(hour, bool) or not isinstance(hour, int) or not 0 <= hour <= 23:
                 raise ConfigError(f"instance.json: alerts.send_hour must be a whole hour from 0 to 23, got {hour!r}")
-            lists = self.alerts.get("lists")
-            if not isinstance(lists, dict) or not lists:
-                raise ConfigError("instance.json: alerts.lists must map 'board:<key>' / 'issue:<key>' to list ids")
+            segments = self.alerts.get("segments")
+            if not isinstance(segments, dict) or not segments:
+                raise ConfigError("instance.json: alerts.segments must map 'board:<key>' / 'issue:<key>' to "
+                                  "segment ids (python -m engine.alert_setup prints the block)")
             known = {f"board:{k}" for k in keys} | {f"issue:{k}" for k in issue_keys}
-            for name, list_id in lists.items():
+            for name, segment_id in segments.items():
                 if name not in known:
-                    raise ConfigError(f"instance.json: alerts.lists has {name!r}, which is not a board or an "
+                    raise ConfigError(f"instance.json: alerts.segments has {name!r}, which is not a board or an "
                                       "issue in this file")
-                if isinstance(list_id, bool) or not isinstance(list_id, int) or list_id < 1:
-                    raise ConfigError(f"instance.json: alerts.lists[{name!r}] must be a list id (a positive "
-                                      f"whole number), got {list_id!r}")
+                if isinstance(segment_id, bool) or not isinstance(segment_id, int) or segment_id < 1:
+                    raise ConfigError(f"instance.json: alerts.segments[{name!r}] must be a segment id (a positive "
+                                      f"whole number), got {segment_id!r}")
+            form = self.alerts.get("update_form")
+            if form is not None and not (isinstance(form, str) and re.fullmatch(r"[0-9a-f]{24}", form)):
+                raise ConfigError("instance.json: alerts.update_form must be the 24-character id of the Brevo "
+                                  f"form a subscriber changes their choices on, got {form!r}")
+            signup = self.alerts.get("signup_url")
+            if signup is not None and not (isinstance(signup, str) and re.fullmatch(r"https://\S+", signup)):
+                raise ConfigError(f"instance.json: alerts.signup_url must be an https address, got {signup!r}")
 
     @property
     def hidden_keys(self) -> frozenset[str]:
