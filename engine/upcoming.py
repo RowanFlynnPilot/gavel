@@ -25,6 +25,7 @@ from . import health
 from .adapters import for_jurisdiction
 from .config import InstanceConfig, UPCOMING_JSON
 from .errors import AdapterStructureError, UpstreamUnavailableError
+from .textutil import student_hearing
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +90,8 @@ def fetch_for_jurisdiction(cfg: InstanceConfig, key: str) -> list[dict] | None:
             if err:
                 NO_ANSWER[key] = err
 
-    return entries
+    # A student expulsion hearing is never listed (textutil.student_hearing).
+    return [e for e in entries if not student_hearing(e.get("name"))]
 
 
 def _load_previous(data_path: Path) -> dict:

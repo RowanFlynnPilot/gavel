@@ -182,6 +182,22 @@ class LookBackTest(PipelineTestCase):
         pipeline.fetch_portal_new(cfg, "district", self.state, days)
         return adapter.list_recent.call_args.args[1]
 
+    def test_a_student_expulsion_hearing_never_becomes_a_card(self):
+        raw = raw_instance()
+        raw["jurisdictions"].append({
+            "key": "district", "name": "Elm School District", "short": "SCHOOL", "accent": "#666666",
+            "video": None, "agendas": {"adapter": "diligent", "base": "https://schools.example",
+                                       "portal": "https://schools.example/Portal"}})
+        cfg = InstanceConfig(raw, Path("instance.json"))
+        adapter = mock.Mock()
+        day = date.today().isoformat()
+        adapter.list_recent.return_value = [{"id": "501", "name": "Student Expulsion Hearing", "date": day},
+                                            {"id": "500", "name": "Regular Board Meeting", "date": day}]
+        self.use(adapter)
+        with mock.patch.object(pipeline, "process_portal_meeting", return_value=True) as made:
+            self.assertEqual(pipeline.fetch_portal_new(cfg, "district", self.state, 14), 1)
+        self.assertEqual([c.args[2]["id"] for c in made.call_args_list], ["500"])
+
     def test_without_a_start_date_only_the_days_asked_for(self):
         self.assertEqual(self.since(), date.today() - timedelta(days=14))
 

@@ -40,7 +40,7 @@ from .config import (AGENDA_RETRY_DAYS, MINUTES_ADAPTERS, PORTAL_ADAPTERS, PORTA
                      load_instance, setup_logging)
 from .errors import AdapterStructureError, TranscriptAuthError, UpstreamUnavailableError
 from .output import save_summary
-from .textutil import notice_kind
+from .textutil import notice_kind, student_hearing
 from .state import (clear_injected, load_state, mark_processed,
                     prune_orphan_summaries, save_state)
 from .transcripts import NoCaptionsError, build_whisper_hint, fetch_transcript
@@ -237,7 +237,8 @@ def fetch_boardbook_new(cfg: InstanceConfig, source_key: str, state: dict,
             pass
 
         video_id = f"bb_{m['meeting_id']}"
-        if video_id in state.get("processed", {}) or video_id in cfg.skip_ids:
+        if video_id in state.get("processed", {}) or video_id in cfg.skip_ids \
+                or student_hearing(m["name"]):
             continue
         print(f"  [new]  New meeting: {m['name']} on {m.get('date','')}")
         if not dry_run:
@@ -260,7 +261,8 @@ def process_municode_meeting(cfg: InstanceConfig, source_key: str, m: dict,
         return False
     prefix = jur.agendas["id_prefix"]
     video_id = f"{prefix}_{m['guid']}"
-    if video_id in state.get("processed", {}) or video_id in cfg.skip_ids:
+    if video_id in state.get("processed", {}) or video_id in cfg.skip_ids \
+                or student_hearing(m["name"]):
         return False
 
     date_iso = f"{m['date'][:4]}-{m['date'][4:6]}-{m['date'][6:8]}"
@@ -314,7 +316,8 @@ def fetch_municode_new(cfg: InstanceConfig, source_key: str, state: dict,
         if cfg.date_cutoff and m["date"] < cfg.date_cutoff:
             continue
         video_id = f"{prefix}_{m['guid']}"
-        if video_id in state.get("processed", {}) or video_id in cfg.skip_ids:
+        if video_id in state.get("processed", {}) or video_id in cfg.skip_ids \
+                or student_hearing(m["name"]):
             continue
         print(f"  [new]  New meeting: {m['name']} on {m['date']}")
         if not dry_run:
@@ -410,7 +413,8 @@ def fetch_portal_new(cfg: InstanceConfig, source_key: str, state: dict,
     count = 0
     for m in for_jurisdiction(jur).list_recent(jur.agendas, since):
         meeting_id = f"{PORTAL_PREFIX[jur.agendas_adapter]}_{m['id']}"
-        if meeting_id in state.get("processed", {}) or meeting_id in cfg.skip_ids:
+        if meeting_id in state.get("processed", {}) or meeting_id in cfg.skip_ids \
+                or student_hearing(m["name"]):
             continue
         print(f"  [new]  New meeting: {m['name']} on {m['date']}")
         if not dry_run and process_portal_meeting(cfg, source_key, m, state):
@@ -545,7 +549,8 @@ def fetch_unrecorded_portal_new(cfg: InstanceConfig, source_key: str, state: dic
         if _named(m.get("category", "")) not in want:
             continue
         meeting_id = f"{PORTAL_PREFIX[jur.agendas_adapter]}_{m['id']}"
-        if meeting_id in state.get("processed", {}) or meeting_id in cfg.skip_ids:
+        if meeting_id in state.get("processed", {}) or meeting_id in cfg.skip_ids \
+                or student_hearing(m["name"]):
             continue
         print(f"  [new]  New meeting: {m['name']} on {m['date']}")
         if not dry_run and process_portal_meeting(cfg, source_key, m, state):
@@ -661,7 +666,7 @@ def fetch_missed_recordings(cfg: InstanceConfig, source_key: str, state: dict, d
                     state.setdefault("retired", []).append(meeting_id)
                     save_state(state)
             continue
-        if meeting_id in cfg.skip_ids or held > today - timedelta(days=wait):
+        if meeting_id in cfg.skip_ids or student_hearing(e["name"]) or held > today - timedelta(days=wait):
             continue
         if found == "unclear":
             print(f"  [hold]  {e['name']} on {e['date']}: no recording under that name, but one the tracker "
@@ -688,7 +693,8 @@ def fetch_unrecorded_new(cfg: InstanceConfig, source_key: str, state: dict,
     count = 0
     for m in agendacenter.list_unrecorded(jur.agendas, since):
         meeting_id = f"{UNRECORDED_PREFIX}_{m['id']}"
-        if meeting_id in state.get("processed", {}) or meeting_id in cfg.skip_ids:
+        if meeting_id in state.get("processed", {}) or meeting_id in cfg.skip_ids \
+                or student_hearing(m["name"]):
             continue
         title = f"{m['name']} - {m['date']}"
         d = m["date"].replace("-", "")

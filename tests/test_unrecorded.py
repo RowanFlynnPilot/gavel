@@ -532,6 +532,13 @@ class NoticeTest(unittest.TestCase):
     """The village lists a cancellation and a possible-quorum notice exactly
     as it lists an agenda."""
 
+    def test_a_student_expulsion_hearing_is_known_by_its_name(self):
+        from engine.textutil import student_hearing
+        for name in ("Student Expulsion Hearing", "Expulsion Hearing - Closed Session", "STUDENT EXPULSION HEARINGS"):
+            self.assertTrue(student_hearing(name), name)
+        for name in ("Regular Board Meeting", "Closed Meeting", "Policy Committee", "", None):
+            self.assertFalse(student_hearing(name), name)
+
     def test_the_documents_own_heading_says_what_it_is(self):
         from engine.textutil import notice_kind
         for text, kind in (

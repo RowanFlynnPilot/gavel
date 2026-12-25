@@ -25,6 +25,17 @@ _MAY_ATTEND = re.compile(r"members?\s+may\s+(?:be\s+)?(?:attend(?:ing)?|present)
                          r"\b(?:will\s+not|not)\s+(?:convene|conduct|take\s+(?:any\s+)?action)", re.I)
 
 
+_STUDENT_HEARING = re.compile(r"\bexpulsion\b", re.I)
+
+
+def student_hearing(name) -> bool:
+    """A student expulsion hearing, by the meeting's own name. It is a closed
+    session about one student: the tracker makes no card for it, lists it
+    under no upcoming meetings and writes no preview (Rowan, Dec. 24, 2026).
+    A regular meeting whose agenda has an expulsion item is not one."""
+    return bool(_STUDENT_HEARING.search(str(name or "")))
+
+
 def notice_kind(text) -> str | None:
     """What a posted "agenda" is when it is not one: "cancelled" for a notice
     that the meeting is called off, "quorum" for a notice that members may be

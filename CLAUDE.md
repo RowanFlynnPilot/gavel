@@ -731,6 +731,12 @@ is the backstop for the address rule. It leaves an address that is the
 subject of business ("Rezoning of 123 Elm Street") and the government's own
 wording (`item`, `title`, `motion` keys).
 
+A meeting named as a student expulsion hearing (`textutil.student_hearing`:
+"expulsion" in the meeting's own name) is a closed session about one
+student. It never becomes a card, an upcoming entry or a preview, on any
+board (Rowan, Dec. 24, 2026). A regular meeting with an expulsion item on
+its agenda is not affected.
+
 ### corrections.json (repo root, committed)
 ```
 [{id, find, replace, date "2026-11-17", kind "correction"|"privacy", note}]
