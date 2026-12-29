@@ -514,5 +514,55 @@ class PacketMinutesTest(unittest.TestCase):
         self.assertEqual(self.read, [])
 
 
+class PacketMemosTest(unittest.TestCase):
+    AGENDA = ("ROTHSCHILD VILLAGE BOARD AGENDA December 14, 2026. " + " ".join(
+        f"{n}. Discussion and Possible Action Regarding {what}" for n, what in enumerate(
+            ["the 2027 Fee Schedule", "Salary Resolution 2026-10", "Cedar Creek Recreation Area Newsletter Draft",
+             "Intergovernmental Agreement with Kronenwetter", "Public Fire Protection Rate Charge"], 7)) + " ") * 2
+    MEMO = ("To: Village Board. From: Administrator. Staff recommend raising the building permit fee because the "
+            "inspection contract costs more next year. The finance committee looked at three neighboring villages "
+            "before settling on the proposed amounts, which would bring in about nine thousand dollars. ") * 3
+    MINUTES = HEAD.format("November 23, 2026") + "1. Call to Order. Motion carried seven to zero on everything. " * 12
+    PRICES = "Lighting Testing Fee " + "Photocopies ........ssccssssssssesnssrseesnssensesseessessneeseesnen 25 cents " * 20
+    TABLE = "TAX LEVY 2026 2027 CHANGE " + "$4,000,000 | 3.5% | 1,234,567 | 89.0 | 12/31 | " * 30
+
+    def text(self, pages, cfg=None, scanned=True):
+        rows = [{"record": "4", "date": "2026-12-14", "name": "Village Board", "body": "Village Board", "held": True,
+                 "agenda": "https://v.example/a.pdf", "packet": "https://v.example/p.pdf", "minutes": None,
+                 "url": "https://v.example/a.pdf#rz4"}]
+        with mock.patch.object(revize, "_rows", lambda c: iter(rows)), \
+                mock.patch.object(revize, "_document_text", lambda u: self.AGENDA), \
+                mock.patch.object(revize, "_read_packet", lambda u: (pages, scanned)) as self.read:
+            return revize.fetch_agenda_text(cfg if cfg is not None else {"packet_memos": True}, rows[0]["url"])
+
+    def test_memos_follow_the_agenda_and_minutes_tables_and_the_agenda_again_do_not(self):
+        text = self.text([self.AGENDA, self.MINUTES, self.MEMO, self.TABLE, self.PRICES, "cover"])
+        self.assertTrue(text.startswith(pdftext.SCAN_NOTE), "read from a scan: the summary says so")
+        self.assertIn(textutil.PACKET_NOTE, text)
+        self.assertLess(text.index("ROTHSCHILD VILLAGE BOARD AGENDA"), text.index(textutil.PACKET_NOTE))
+        after = text.split(textutil.PACKET_NOTE)[1]
+        self.assertIn("Staff recommend raising", after)
+        self.assertNotIn("carried seven to zero", after, "another meeting's outcomes are never handed on")
+        self.assertNotIn("TAX LEVY", after)
+        self.assertNotIn("Photocopies", after)
+        self.assertNotIn("AGENDA", after)
+
+    def test_the_agenda_alone_without_the_setting_a_readable_packet_or_any_memo(self):
+        self.assertEqual(self.text([self.MEMO], cfg={}), self.AGENDA)
+        self.assertEqual(self.text([self.AGENDA, self.MINUTES]), self.AGENDA)
+        with mock.patch.object(revize, "_rows", lambda c: iter([])):
+            pass
+        rows_fail = mock.Mock(side_effect=requests.ConnectionError("no answer"))
+        rows = [{"record": "4", "packet": "p", "name": "Village Board", "date": "2026-12-14"}]
+        with mock.patch.object(revize, "_rows", lambda c: iter(rows)), \
+                mock.patch.object(revize, "_document_text", lambda u: self.AGENDA), \
+                mock.patch.object(revize, "_read_packet", rows_fail):
+            self.assertEqual(revize.fetch_agenda_text({"packet_memos": True}, "https://v.example/a.pdf#rz4"), self.AGENDA)
+
+    def test_memos_are_capped(self):
+        text = self.text([self.MEMO] * 60)
+        self.assertLessEqual(len(text.split(textutil.PACKET_NOTE)[1]), revize.PACKET_MEMO_CHARS + 2)
+
+
 if __name__ == "__main__":
     unittest.main()

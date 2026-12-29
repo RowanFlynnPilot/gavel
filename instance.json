@@ -738,6 +738,7 @@
         "adapter": "revize",
         "portal": "https://www.rothschildwi.com/government/village_agendas_recordings___minute_meetings/index.php",
         "packet_minutes": ["Village Board"],
+        "packet_memos": true,
         "pages": [
           {
             "body": "Village Board",

@@ -42,6 +42,11 @@ headed Nov. 9), so when the two disagree nothing is taken and the run says
 so. Packets are scans: the first PACKET_MAX_PAGES pages are read by
 Tesseract, once per posted file (`data/packets_read.json` keeps what each
 held).
+
+`packet_memos: true` adds to a meeting's agenda text the staff memos in its
+own packet (`_memo_pages`: not the agenda's pages again, not minutes, not
+tables), under `textutil.PACKET_NOTE`, so a summary or preview written
+before the meeting can say what an item is about and what staff recommend.
 """
 
 from __future__ import annotations
@@ -63,7 +68,7 @@ from .. import net
 from ..config import DATA_DIR
 from ..errors import AdapterStructureError
 from ..pdftext import SCAN_NOTE, fetch_pdf_text, pdf_pages
-from ..textutil import draft_minutes_note
+from ..textutil import PACKET_NOTE, draft_minutes_note
 from .rule_schedule import name_tokens, project
 
 _HEADERS = {"User-Agent": "Mozilla/5.0"}
@@ -212,9 +217,50 @@ def _document_text(url: str) -> str | None:
 def fetch_agenda_text(agendas_cfg: dict, doc_url: str) -> str | None:
     """The agenda's text from the file a doc_url names. None when the URL
     isn't one of this adapter's (a row with no agenda posted links its page)."""
-    if not _DOC_REF.search(doc_url or ""):
+    ref = _DOC_REF.search(doc_url or "")
+    if not ref:
         return None
-    return _document_text(doc_url.split("#")[0])
+    agenda = _document_text(doc_url.split("#")[0])
+    if not agenda or not agendas_cfg.get("packet_memos"):
+        return agenda
+    row = next((r for r in _rows(agendas_cfg) if r["record"] == ref.group(1)), None)
+    if not row or not row["packet"]:
+        return agenda
+    try:
+        pages, scanned = _read_packet(row["packet"])
+    except Exception as e:      # the agenda alone is still an agenda
+        print(f"       packet not read for {row['name']} on {row['date']}: {e}")
+        return agenda
+    memos = "\n".join(_memo_pages(pages, agenda))[:PACKET_MEMO_CHARS]
+    if len(memos) < MEMO_MIN_CHARS:
+        return agenda
+    lead = [SCAN_NOTE] if scanned and SCAN_NOTE not in agenda else []
+    return "\n".join(lead + [agenda, "", PACKET_NOTE, memos])
+
+
+PACKET_MEMO_CHARS = 20000   # of memos handed on with an agenda
+MEMO_MIN_CHARS = 400        # a page with less is a cover sheet, a chart or a picture
+_PLAIN_WORD = re.compile(r"[a-z]{4,}")
+
+
+def _memo_pages(pages: list[str], agenda: str) -> list[str]:
+    """A packet's pages that are neither the agenda again, nor minutes up
+    for approval (another meeting's outcomes, which must not be read as
+    this one's), nor a table or chart a scan turned into noise."""
+    on_agenda = set(_PLAIN_WORD.findall(agenda.lower()))
+    out = []
+    for page in pages:
+        words = _PLAIN_WORD.findall(page.lower())
+        if len(page) < MEMO_MIN_CHARS or len(words) < 60 or minutes_headed(page):
+            continue
+        if sum(w in on_agenda for w in words) / len(words) > 0.85:
+            continue                    # the agenda's own pages
+        letters = sum(c.isalpha() or c.isspace() for c in page) / len(page)
+        leaders = sum(len(w) for w in page.split() if len(w) > 22) / len(page)
+        if letters < 0.8 or leaders > 0.25:
+            continue                    # figures and rules: a budget table, a price list's dot leaders
+        out.append(page)
+    return out
 
 
 def fetch_minutes_text(agendas_cfg: dict, doc_url: str) -> str | None:

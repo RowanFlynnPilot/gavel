@@ -20,7 +20,7 @@ from . import vote_announcements
 from .claude import call_claude, parse_summary_json
 from .config import CLAUDE_MODEL, CLAUDE_MODEL_AGENDA, MAX_TRANSCRIPT_CHARS
 from .pdftext import was_scanned
-from .textutil import is_draft_minutes
+from .textutil import PACKET_NOTE, is_draft_minutes
 from .transcripts import MARK_EVERY_MIN, mark_seconds
 
 logger = logging.getLogger(__name__)
@@ -149,6 +149,7 @@ def _finish(result: dict, issues: list[dict] | None, member_votes: bool = False)
     return result
 
 
+AGENDA_WITH_PACKET_CHARS = 26000    # an agenda followed by its packet's memos (revize.packet_memos)
 _CLOCK = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}))?")
 
 
@@ -338,7 +339,7 @@ Rules:
 - Return ONLY the JSON object
 
 --- AGENDA ---
-{agenda_text[:12000]}
+{agenda_text[:AGENDA_WITH_PACKET_CHARS if PACKET_NOTE in agenda_text else 12000]}
 --- END ---"""
 
     raw = call_claude(model=CLAUDE_MODEL_AGENDA, max_tokens=4096, prompt=prompt,

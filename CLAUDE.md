@@ -345,6 +345,16 @@ the record `draftMinutes`, and readers are told the minutes were a draft
 the board had not yet accepted. When the accepted minutes are posted the
 summary is written once more from those, and the mark goes.
 
+`agendas.packet_memos: true` (revize; Rothschild) is the other half: a
+meeting's agenda text is followed by the staff memos from its own packet
+(`revize._memo_pages` leaves out the agenda's pages, minutes up for approval
+and tables; at most `PACKET_MEMO_CHARS`, 20,000), under
+`textutil.PACKET_NOTE`, which tells the model they are background and not
+decisions. The agenda summary reads up to `AGENDA_WITH_PACKET_CHARS` (26,000)
+of such a text, where a bare agenda gets 12,000. The summary and preview
+carry the scanned mark when the packet was a scan. A packet that can't be
+read leaves the agenda alone.
+
 ## Agenda times
 
 A transcript carries a time mark about every five minutes (`[5:00]`,

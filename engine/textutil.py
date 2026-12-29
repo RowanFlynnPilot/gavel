@@ -25,6 +25,10 @@ _MAY_ATTEND = re.compile(r"members?\s+may\s+(?:be\s+)?(?:attend(?:ing)?|present)
                          r"\b(?:will\s+not|not)\s+(?:convene|conduct|take\s+(?:any\s+)?action)", re.I)
 
 
+PACKET_NOTE = ("[Pages from the meeting's packet follow: staff memos and supporting papers written before the "
+               "meeting. Use them to say what an item is about, what staff recommend and what it would cost. "
+               "They are not decisions: nothing in them says what the board did.]")
+
 DRAFT_MINUTES_NOTE = "[These are draft minutes"
 
 
