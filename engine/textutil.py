@@ -25,6 +25,19 @@ _MAY_ATTEND = re.compile(r"members?\s+may\s+(?:be\s+)?(?:attend(?:ing)?|present)
                          r"\b(?:will\s+not|not)\s+(?:convene|conduct|take\s+(?:any\s+)?action)", re.I)
 
 
+DRAFT_MINUTES_NOTE = "[These are draft minutes"
+
+
+def draft_minutes_note(packet_of: str) -> str:
+    """The line that leads draft minutes taken from a later meeting's packet.
+    The summarizing prompt reads it, and `is_draft_minutes` knows it."""
+    return (f"{DRAFT_MINUTES_NOTE}, taken from the packet of the board's {packet_of} meeting, where they "
+            "were up for approval. The board had not yet accepted them, and it may correct them.]")
+
+
+def is_draft_minutes(text) -> bool:
+    return bool(text) and DRAFT_MINUTES_NOTE in text
+
 _STUDENT_HEARING = re.compile(r"\bexpulsion\b", re.I)
 
 

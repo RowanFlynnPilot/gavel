@@ -20,6 +20,7 @@ from . import vote_announcements
 from .claude import call_claude, parse_summary_json
 from .config import CLAUDE_MODEL, CLAUDE_MODEL_AGENDA, MAX_TRANSCRIPT_CHARS
 from .pdftext import was_scanned
+from .textutil import is_draft_minutes
 from .transcripts import MARK_EVERY_MIN, mark_seconds
 
 logger = logging.getLogger(__name__)
@@ -157,6 +158,10 @@ def _scan(result: dict, text: str) -> dict:
     saying figures and names should be checked against the original."""
     if was_scanned(text):
         result["_scanned"] = True
+    # Draft minutes out of a later meeting's packet (revize.draft_minutes):
+    # the reader is told, and the summary is redone from the accepted minutes.
+    if is_draft_minutes(text):
+        result["_draft"] = True
     return result
 
 

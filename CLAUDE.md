@@ -324,6 +324,27 @@ Tesseract with apt (a failed install does not fail the run); the operator's
 machine needs it for boards fetched residentially and for `intake/`. Without
 Tesseract a scan reads as nothing and the meeting is skipped, as before.
 
+## Draft minutes from packets
+
+A village that posts minutes six weeks or more after a meeting usually puts
+the draft, up for approval, in the packet of the next meeting or two.
+`agendas.packet_minutes` (revize only; Village of Rothschild:
+`["Village Board"]`) lets `upgrade_portal_from_minutes` take a meeting's
+draft from there when no minutes are posted: `true` looks in the body's own
+later packets (`PACKET_LOOK_AHEAD`, 3), a list also in the packets of the
+bodies named, which approve other bodies' minutes. `revize.draft_minutes`
+takes pages only when two things agree: the later meeting's agenda lists
+this body's minutes of this date, and pages of its packet are headed as this
+body's minutes of this date and run from the call to order to adjournment.
+Anything else is a `[hold]` line and no change: Rothschild's clerk headed
+the Nov. 23, 2026 minutes "November 9". Packets are scans, so the first
+`PACKET_MAX_PAGES` (30) are read by Tesseract (`pdftext.pdf_pages`), once
+per posted file: `data/packets_read.json` keeps what each held. The text is
+led by `textutil.draft_minutes_note`; the summary's sidecar gets `_draft`,
+the record `draftMinutes`, and readers are told the minutes were a draft
+the board had not yet accepted. When the accepted minutes are posted the
+summary is written once more from those, and the mark goes.
+
 ## Agenda times
 
 A transcript carries a time mark about every five minutes (`[5:00]`,

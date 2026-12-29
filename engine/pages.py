@@ -188,6 +188,8 @@ def render_page(cfg: InstanceConfig, m: dict, base_url: str, noindex: bool) -> s
                   "Summary generated from the published agenda and the official vote records."
                   if m.get("civicItems") and not m.get("duration") else
                   "Summary generated from the meeting recording or official minutes.")
+    if m.get("draftMinutes"):
+        provenance += " The minutes were a draft the board had not yet accepted."
     if m.get("scanned"):
         provenance += (" The document was posted as a scanned image and read by software, so check "
                        "figures and names against the original.")

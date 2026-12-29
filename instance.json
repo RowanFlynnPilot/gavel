@@ -737,6 +737,7 @@
       "agendas": {
         "adapter": "revize",
         "portal": "https://www.rothschildwi.com/government/village_agendas_recordings___minute_meetings/index.php",
+        "packet_minutes": ["Village Board"],
         "pages": [
           {
             "body": "Village Board",

@@ -300,6 +300,9 @@ def build_meeting(cfg: InstanceConfig, video_id: str, info: dict,
     # the page image (engine.pdftext): the reader is told to check figures.
     if summary.get("_scanned"):
         meeting["scanned"] = True
+    # Written from draft minutes in a later meeting's packet, not yet accepted.
+    if summary.get("_draft"):
+        meeting["draftMinutes"] = True
 
     speakers = summary.get("publicCommentSpeakers")
     if isinstance(speakers, int) and not isinstance(speakers, bool) and speakers >= 0 \

@@ -223,10 +223,36 @@ class UpgradeTest(PipelineTestCase):
         self.tags = getattr(self, "tags", {})
         self.tags[vid] = source_tag
 
-    def run_upgrade(self):
+    def run_upgrade(self, drafts=()):
         with mock.patch.object(pipeline, "_summary_source",
-                               side_effect=lambda info: (self.tags[Path(info["summary_file"]).stem], None)):
+                               side_effect=lambda info: (self.tags[Path(info["summary_file"]).stem], None)), \
+             mock.patch.object(pipeline, "_from_draft_minutes",
+                               side_effect=lambda info: Path(info["summary_file"]).stem in drafts):
             return pipeline.upgrade_portal_from_minutes(self.cfg, "district", self.state)
+
+    def test_draft_minutes_from_a_packet_are_used_until_the_accepted_ones_are_posted(self):
+        self.seed()
+        a = self.use(FakeAdapter(minutes=None))
+        a.draft_minutes = mock.Mock(return_value="[These are draft minutes ...] Carried 7:0. " * 20)
+        self.assertEqual(self.run_upgrade(), ["dg_77"], "no minutes posted, but a draft is in a later packet")
+        self.assertIn("draft minutes", self.from_minutes.call_args.args[0])
+        # The card is now written from the draft: the packet is not read for it again,
+        self.tags["dg_77"] = "minutes"
+        a.draft_minutes.reset_mock()
+        self.assertEqual(self.run_upgrade(drafts={"dg_77"}), [])
+        a.draft_minutes.assert_not_called()
+        # and it is redone once when the accepted minutes are posted.
+        a.minutes = "Minutes as accepted. Carried 7:0. " * 20
+        self.assertEqual(self.run_upgrade(drafts={"dg_77"}), ["dg_77"])
+        self.assertEqual(self.from_minutes.call_args.args[0], a.minutes)
+        self.assertEqual(self.run_upgrade(), [], "written from accepted minutes: final")
+
+    def test_posted_minutes_are_preferred_to_a_packet(self):
+        self.seed()
+        a = self.use(FakeAdapter(minutes="Minutes. " * 60))
+        a.draft_minutes = mock.Mock()
+        self.assertEqual(self.run_upgrade(), ["dg_77"])
+        a.draft_minutes.assert_not_called()
 
     def test_agenda_only_meeting_is_redone_when_minutes_appear(self):
         self.seed()

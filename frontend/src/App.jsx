@@ -1170,6 +1170,7 @@ function SummaryDetail({ meeting, onBack, isMobile, onTopicClick, onSelectPart }
             <h3 style={{ margin: "0 0 8px", fontWeight: 400, fontFamily: FONT_DISPLAY, fontSize: "12px", letterSpacing: "0.18em", color: src.accent }}>MEETING OVERVIEW</h3>
             <p style={{ fontFamily: FONT_BODY, fontSize: "13.5px", lineHeight: 1.5, color: "#5a5a5a", margin: "0 0 10px" }}>
               Written from {summaryBasis(meeting)}. It is not the official record.
+              {meeting.draftMinutes && " The minutes were a draft the board had not yet accepted."}
               {meeting.scanned && " The document was posted as a scanned image and read by software, so check figures and names against the original."}
             </p>
             <p style={{ fontFamily: FONT_BODY, fontSize: "16.5px", lineHeight: 1.8, color: INK, margin: 0, fontStyle: "italic" }}>{meeting.overview}</p>

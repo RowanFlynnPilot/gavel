@@ -346,6 +346,11 @@ class Jurisdiction:
                     isinstance(p, dict) and p.get("body") and p.get("url") for p in pages):
                 raise ConfigError(
                     f"{ctx}.agendas.pages must be a non-empty list of {{body, url}} entries")
+            pm = self.agendas.get("packet_minutes", False)
+            bodies = {p["body"] for p in pages}
+            if not (isinstance(pm, bool) or (isinstance(pm, list) and pm and all(b in bodies for b in pm))):
+                raise ConfigError(f"{ctx}.agendas.packet_minutes must be true, false, or a list of bodies "
+                                  f"named in pages")
         elif adapter == "boardbook":
             _require(self.agendas, "base", f"{ctx}.agendas")
             _require(self.agendas, "org_id", f"{ctx}.agendas")

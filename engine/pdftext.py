@@ -57,15 +57,44 @@ def _read_scan(pdf) -> str:
     pages = []
     with tempfile.TemporaryDirectory() as tmp:
         for n, page in enumerate(pdf.pages[:SCAN_MAX_PAGES]):
-            image = Path(tmp) / f"page{n}.png"
-            page.to_image(resolution=SCAN_DPI).original.save(image)
-            done = subprocess.run([program, str(image), "stdout", "--psm", "6"], capture_output=True,
-                                  text=True, encoding="utf-8", errors="replace", timeout=120)
-            if done.returncode != 0:
-                print(f"       Tesseract failed on page {n + 1}: {done.stderr.strip()[:200]}")
+            read = _read_page(program, page, Path(tmp) / f"page{n}.png")
+            if read is None:
                 return ""
-            pages.append(done.stdout)
+            pages.append(read)
     return "\n".join(pages).strip()
+
+
+def _read_page(program: str, page, image: Path) -> str | None:
+    """What Tesseract reads off one page; None when it fails."""
+    page.to_image(resolution=SCAN_DPI).original.save(image)
+    done = subprocess.run([program, str(image), "stdout", "--psm", "6"], capture_output=True,
+                          text=True, encoding="utf-8", errors="replace", timeout=120)
+    if done.returncode != 0:
+        print(f"       Tesseract failed on page {getattr(page, 'page_number', '?')}: {done.stderr.strip()[:200]}")
+        return None
+    return done.stdout
+
+
+def pdf_pages(data: bytes, max_pages: int) -> tuple[list[str], bool]:
+    """The text of a PDF's first `max_pages` pages, one string a page, and
+    whether any of it was read off a scan. A page with no text layer is read
+    by Tesseract; without Tesseract, or when it fails, that page is "". For
+    a meeting packet, where one part of a long file is wanted and `pdf_text`'s
+    all-or-nothing reading does not fit."""
+    if b"%PDF" not in data[:10]:
+        return [], False
+    import pdfplumber
+    program = tesseract()
+    pages, scanned = [], False
+    with pdfplumber.open(io.BytesIO(data)) as pdf, tempfile.TemporaryDirectory() as tmp:
+        for n, page in enumerate(pdf.pages[:max_pages]):
+            text = (page.extract_text() or "").strip()
+            if len(text) < MIN_TEXT_CHARS and program:
+                read = _read_page(program, page, Path(tmp) / f"page{n}.png")
+                if read and read.strip():
+                    text, scanned = read.strip(), True
+            pages.append(text)
+    return pages, scanned
 
 
 def pdf_text(data: bytes) -> str | None:

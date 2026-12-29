@@ -18,6 +18,7 @@ from unittest import mock
 
 import requests
 
+from engine import pdftext, textutil
 from engine.adapters import revize
 from engine.config import InstanceConfig
 from engine.errors import AdapterStructureError, UpstreamUnavailableError
@@ -93,7 +94,9 @@ class ParsePageTest(unittest.TestCase):
             ("959", "2026-10-20"), ("960", "2026-10-20"), ("886", "2025-12-29")])
         self.assertEqual(rows[3], {
             "record": "962", "date": "2026-11-05", "name": "Village Board Re-scheduled Regular Meeting", "held": True,
+            "body": "Village Board", "packet": rows[3]["packet"],
             "agenda": RESCHEDULED_NOV_5.split("#")[0], "minutes": MINUTES_NOV_5, "url": RESCHEDULED_NOV_5})
+        self.assertNotEqual(rows[3]["packet"], rows[3]["agenda"], "a packet is never taken for the agenda")
         self.assertEqual(rows[6]["name"], "Special Village Board", "the row already names the body")
 
     def test_names(self):
@@ -367,6 +370,148 @@ class NewBoardsTest(unittest.TestCase):
             self.assertEqual(len(set(bodies)), len(bodies))
             self.assertEqual(bodies[0], "Village Board")
         self.assertEqual(len({revize._site_number(b["agendas"]) for b in boards}), 2)
+
+
+# ── Draft minutes from a later meeting's packet ──────────────────────────────
+
+AGENDA_DEC_14 = ("ROTHSCHILD VILLAGE BOARD ... 5. Board, Committees, or Commission Referrals 6. Minutes of Previous "
+                 "Meeting(s): Joint Water Utility Commission and Village Board Meeting Minutes of November 23, 2026 "
+                 "7. Discussion and Possible Action Regarding the 2027 Fee Schedule")
+AGENDA_NOV_23 = ("6. Minutes of Previous Meeting(s): Outdoor Recreation Committee Meeting Minutes of February 4, 2026 "
+                 "Aquatic Center Commission Meeting Minutes of May 7, 2026 Planning & Zoning Meeting Minutes of "
+                 "October 26, 2026 Village Board Meeting Minutes of November 9, 2026 Administrative Meeting Minutes "
+                 "of November 13, 2026 7. Motion to Open the Public Hearing - for the 2027 Budget and Tax Levy")
+HEAD = "| v VILLAGE OF ROTHSCHILD A Joint WATER UTILITY COMMISSION and VILLAGE BOARD MEETING MINUTES {} Accepted: "
+BODIES = ["Village Board", "Water Utility Commission", "Planning and Zoning Commission", "Administrative Committee",
+          "Riverside Fire Board", "Riverside Fire Commission", "Board of Review", "Tourism Commission"]
+CFG = {"packet_minutes": True, "pages": [{"body": b, "url": "u"} for b in BODIES]}
+
+
+class PacketMinutesTest(unittest.TestCase):
+    def listed(self, agenda, body, day):
+        return revize.minutes_listed(agenda, body, day, BODIES)
+
+    def test_an_agenda_lists_a_bodys_minutes_by_name_and_date(self):
+        self.assertTrue(self.listed(AGENDA_DEC_14, "Village Board", "2026-11-23"))
+        self.assertTrue(self.listed(AGENDA_DEC_14, "Water Utility Commission", "2026-11-23"), "a joint meeting")
+        self.assertFalse(self.listed(AGENDA_DEC_14, "Village Board", "2026-11-09"))
+        self.assertTrue(self.listed(AGENDA_NOV_23, "Village Board", "2026-11-09"))
+        self.assertTrue(self.listed(AGENDA_NOV_23, "Planning and Zoning Commission", "2026-10-26"),
+                        "the agenda leaves out Commission")
+        self.assertTrue(self.listed(AGENDA_NOV_23, "Administrative Committee", "2026-11-13"))
+        self.assertFalse(self.listed(AGENDA_NOV_23, "Village Board", "2026-11-13"),
+                         "another body's minutes of that day are not this body's")
+        self.assertFalse(self.listed(AGENDA_NOV_23, "Tourism Commission", "2026-11-09"))
+        self.assertFalse(self.listed("", "Village Board", "2026-11-09"))
+        fire = "Riverside Fire Commission Meeting Minutes of November 18, 2026"
+        self.assertFalse(self.listed(fire, "Riverside Fire Board", "2026-11-18"), "two bodies one word apart")
+
+    def test_a_page_headed_as_minutes_gives_its_body_and_date(self):
+        words, day = revize.minutes_headed(HEAD.format("November 9, 2026") + "1, Call to Order: ...")
+        self.assertEqual(day, "2026-11-09")
+        self.assertTrue(revize._belongs(words, "Village Board", BODIES))
+        self.assertEqual(revize.minutes_headed("4 VILLAGE OF ROTHSCHILD ( A VILLAGE BOARD MEETING MINUTES iy: November 9, "
+                                               "2026 Accepted: 1. Call to Order")[1], "2026-11-09", "stray marks from a scan")
+        words, day = revize.minutes_headed("4 VILLAGE OF ROTHSCHILD Planning and Zoning Commission /? October 26, 2026 "
+                                           "Accepted: 1. Call to Order")
+        self.assertEqual(day, "2026-10-26", "the template without the word Minutes")
+        self.assertTrue(revize._belongs(words, "Planning and Zoning Commission", BODIES))
+        self.assertFalse(revize._belongs(words, "Village Board", BODIES),
+                         "the village's name in every heading does not make a page the Village Board's")
+        self.assertIsNone(revize.minutes_headed("Memo to the board. The minutes of the last meeting were long."))
+        self.assertIsNone(revize.minutes_headed("ROTHSCHILD VILLAGE BOARD 211 Grand Avenue AGENDA December 14, 2026"))
+
+    def rows(self):
+        def row(record, day, minutes=None):
+            return {"record": record, "date": day, "name": "Village Board", "body": "Village Board", "held": True,
+                    "agenda": f"https://v.example/{day} agenda.pdf", "packet": f"https://v.example/{day} packet.pdf",
+                    "minutes": minutes, "url": f"https://v.example/{day} agenda.pdf#rz{record}"}
+        return [row("4", "2026-12-14"), row("3", "2026-11-23"), row("2", "2026-11-09"),
+                row("1", "2026-10-26", "https://v.example/minutes.pdf")]
+
+    def find(self, record, packets, cfg=None):
+        """draft_minutes for one row; `packets` maps a packet's day to its pages."""
+        import tempfile
+        agendas = {"2026-12-14": AGENDA_DEC_14, "2026-11-23": AGENDA_NOV_23}
+        rows = self.rows()
+        url = next(r["url"] for r in rows if r["record"] == record)
+        self.read = []
+
+        def read_packet(packet_url):
+            day = packet_url.rsplit("/", 1)[1][:10]
+            self.read.append(day)
+            return packets.get(day, []), True
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(revize, "PACKETS_READ", Path(tmp) / "packets_read.json"), \
+                mock.patch.object(revize, "_rows", lambda cfg: iter(rows)), \
+                mock.patch.object(revize, "_document_text", lambda u: agendas.get(u.rsplit("/", 1)[1][:10])), \
+                mock.patch.object(revize, "_read_packet", read_packet):
+            first = revize.draft_minutes(cfg or CFG, url)
+            self.again = revize.draft_minutes(cfg or CFG, url)
+        return first
+
+    def test_minutes_are_taken_when_the_agenda_and_the_packets_heading_agree(self):
+        pages = ["ROTHSCHILD VILLAGE BOARD agenda page",
+                 HEAD.format("November 9, 2026") + "1. Call to Order: called to order at 6:30. Motion carried 7:0.",
+                 HEAD.format("November 9, 2026") + "Meeting adjourned at 9:35 p.m.", "Memo: 2027 fee schedule"]
+        text = self.find("2", {"2026-11-23": pages})
+        self.assertIn("carried 7:0", text)
+        self.assertIn("adjourned at 9:35", text)
+        self.assertNotIn("fee schedule", text, "only the pages headed as these minutes")
+        self.assertTrue(textutil.is_draft_minutes(text))
+        self.assertIn("November 23, 2026 meeting", text, "the note names the packet they came from")
+        self.assertTrue(pdftext.was_scanned(text))
+
+    def test_a_heading_with_another_date_is_never_taken_and_the_packet_is_read_once(self):
+        # The clerk's Dec. 14 packet headed the Nov. 23 minutes "November 9".
+        pages = [HEAD.format("November 9, 2026") + "Motion carried 7:0."]
+        self.assertIsNone(self.find("3", {"2026-12-14": pages}))
+        self.assertIsNone(self.again)
+        self.assertEqual(self.read, ["2026-12-14"], "the second run knows what the packet held")
+
+    def test_the_wrongly_headed_packet_is_not_taken_for_the_meeting_its_heading_names(self):
+        # Nov. 9's own search: the Dec. 14 agenda lists Nov. 23, so that packet is never opened for it.
+        self.assertIsNone(self.find("2", {"2026-12-14": [HEAD.format("November 9, 2026") + "x"]}))
+        self.assertEqual(self.read, ["2026-11-23"], "only the packet whose agenda lists Nov. 9")
+
+    def test_a_committees_minutes_are_found_in_the_packet_of_the_board_that_approves_them(self):
+        rows = self.rows() + [{"record": "9", "date": "2026-11-13", "name": "Administrative Committee",
+                               "body": "Administrative Committee", "held": True, "packet": None, "minutes": None,
+                               "agenda": "https://v.example/2026-11-13 ac agenda.pdf",
+                               "url": "https://v.example/2026-11-13 ac agenda.pdf#rz9"}]
+        page = ("4 VILLAGE OF ROTHSCHILD Administrative Committee Meeting Minutes ies. November 13, 2026 Accepted: "
+                "1. Call to Order ... 6. Adjourn")
+        import tempfile
+        def found(cfg):
+            with tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(revize, "PACKETS_READ", Path(tmp) / "p.json"), \
+                    mock.patch.object(revize, "_rows", lambda c: iter(rows)), \
+                    mock.patch.object(revize, "_document_text", lambda u: AGENDA_NOV_23 if "2026-11-23" in u else None), \
+                    mock.patch.object(revize, "_read_packet", lambda u: ([page], True)):
+                return revize.draft_minutes(cfg, rows[-1]["url"])
+        self.assertIn("Call to Order", found({**CFG, "packet_minutes": ["Village Board"]}))
+        self.assertIsNone(found(CFG), "its own packets only, and it posts none")
+
+    def test_another_bodys_minutes_of_the_same_day_are_not_mixed_in(self):
+        pz = "4 VILLAGE OF ROTHSCHILD Planning and Zoning Commission /? November 9, 2026 Accepted: 1. Call to Order. Adjourn."
+        mine = HEAD.format("November 9, 2026") + "1. Call to Order. Carried 7:0. Adjourned."
+        text = self.find("2", {"2026-11-23": [pz, mine]})
+        self.assertIn("Carried 7:0", text)
+        self.assertNotIn("Planning and Zoning", text)
+
+    def test_minutes_with_a_page_missing_in_the_middle_are_not_taken(self):
+        first = HEAD.format("November 9, 2026") + "1. Call to Order."
+        last = HEAD.format("November 9, 2026") + "Meeting adjourned."
+        self.assertIsNone(self.find("2", {"2026-11-23": [first, "a page whose heading was not read", last]}))
+
+    def test_minutes_missing_a_page_are_not_taken(self):
+        pages = [HEAD.format("November 9, 2026") + "8. Motion to Reconvene. Meeting adjourned at 9:35 p.m."]
+        self.assertIsNone(self.find("2", {"2026-11-23": pages}), "no call to order: the first page was not read")
+
+    def test_nothing_is_looked_for_without_the_setting(self):
+        self.assertIsNone(self.find("2", {"2026-11-23": [HEAD.format("November 9, 2026")]}, cfg={"pages": []}))
+        self.assertEqual(self.read, [])
 
 
 if __name__ == "__main__":

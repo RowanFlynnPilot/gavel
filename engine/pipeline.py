@@ -476,10 +476,14 @@ def upgrade_portal_from_minutes(cfg: InstanceConfig, source_key: str,
     prefix = PORTAL_PREFIX[jur.agendas_adapter] + "_"
     window = int(jur.agendas.get("minutes_upgrade_window_days", MINUTES_WINDOW_DAYS))
     since = (date.today() - timedelta(days=window)).strftime("%Y%m%d")
-    candidates = [(vid, info) for vid, info in state["processed"].items()
-                  if vid.startswith(prefix) and info.get("source") == source_key
-                  and (info.get("meeting_date") or "") >= since
-                  and _summary_source(info)[0] == "agenda"]
+    recent = [(vid, info) for vid, info in state["processed"].items()
+              if vid.startswith(prefix) and info.get("source") == source_key
+              and (info.get("meeting_date") or "") >= since]
+    # Written from draft minutes out of a packet: redone once from the
+    # minutes the board accepted, when those are posted.
+    drafts = {vid for vid, info in recent if _from_draft_minutes(info)}
+    candidates = [(vid, info) for vid, info in recent
+                  if vid in drafts or _summary_source(info)[0] == "agenda"]
     if not candidates:
         return []
     print(f"\n[minutes]  {len(candidates)} {source_key} agenda-only meeting(s) "
@@ -491,6 +495,15 @@ def upgrade_portal_from_minutes(cfg: InstanceConfig, source_key: str,
         except Exception as e:      # one meeting's page failing must not stop the rest
             logger.warning("minutes: fetch failed for %s: %s", vid, e)
             continue
+        draft = getattr(adapter, "draft_minutes", None)
+        if not minutes_text and draft and vid not in drafts:
+            try:
+                minutes_text = draft(jur.agendas, info["doc_url"])
+            except Exception as e:
+                logger.warning("minutes: packet read failed for %s: %s", vid, e)
+                continue
+            if minutes_text:
+                print(f"  [packet]  Draft minutes found in a later meeting's packet: {info['title']}")
         if not minutes_text:
             continue
         print(f"  [claude]  Minutes posted; summarizing again: {info['title']}")
@@ -766,6 +779,14 @@ def upgrade_unrecorded_from_minutes(cfg: InstanceConfig, source_key: str, state:
         upgraded.append(vid)
         print(f"  [ok]  Saved: {path}")
     return upgraded
+
+
+def _from_draft_minutes(info: dict) -> bool:
+    """True for a summary written from draft minutes (sidecar `_draft`)."""
+    tag, sjson = _summary_source(info)
+    if tag != "minutes" or not sjson:
+        return False
+    return bool(json.loads(sjson.read_text(encoding="utf-8")).get("_draft"))
 
 
 def _summary_source(info: dict) -> tuple[str | None, Path | None]:
