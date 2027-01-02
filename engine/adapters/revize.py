@@ -232,10 +232,11 @@ def fetch_agenda_text(agendas_cfg: dict, doc_url: str) -> str | None:
     except Exception as e:      # the agenda alone is still an agenda
         print(f"       packet not read for {row['name']} on {row['date']}: {e}")
         return agenda
-    memos = "\n".join(_memo_pages(pages, agenda))[:PACKET_MEMO_CHARS]
+    kept = _memo_pages(pages, agenda)
+    memos = "\n".join(pages[n] for n in kept)[:PACKET_MEMO_CHARS]
     if len(memos) < MEMO_MIN_CHARS:
         return agenda
-    lead = [SCAN_NOTE] if scanned and SCAN_NOTE not in agenda else []
+    lead = [SCAN_NOTE] if any(scanned[n] for n in kept) and SCAN_NOTE not in agenda else []
     return "\n".join(lead + [agenda, "", PACKET_NOTE, memos])
 
 
@@ -244,13 +245,13 @@ MEMO_MIN_CHARS = 400        # a page with less is a cover sheet, a chart or a pi
 _PLAIN_WORD = re.compile(r"[a-z]{4,}")
 
 
-def _memo_pages(pages: list[str], agenda: str) -> list[str]:
-    """A packet's pages that are neither the agenda again, nor minutes up
+def _memo_pages(pages: list[str], agenda: str) -> list[int]:
+    """Which of a packet's pages (counted from 0) are neither the agenda again, nor minutes up
     for approval (another meeting's outcomes, which must not be read as
     this one's), nor a table or chart a scan turned into noise."""
     on_agenda = set(_PLAIN_WORD.findall(agenda.lower()))
     out, in_minutes = [], False
-    for page in pages:
+    for n, page in enumerate(pages):
         # Minutes headed on their first page only run on to their adjournment.
         in_minutes = bool(minutes_headed(page)) or in_minutes
         if in_minutes:
@@ -265,7 +266,7 @@ def _memo_pages(pages: list[str], agenda: str) -> list[str]:
         leaders = sum(len(w) for w in page.split() if len(w) > 22) / len(page)
         if letters < 0.8 or leaders > 0.25:
             continue                    # figures and rules: a budget table, a price list's dot leaders
-        out.append(page)
+        out.append(n)
     return out
 
 
@@ -373,8 +374,8 @@ def minutes_headed(page_text: str) -> tuple[set[str], str] | None:
     return name_tokens(_PLACE.sub(" ", m.group(1))), _iso(*when)
 
 
-def _minutes_run(pages: list[str], body: str, day: str, bodies: list[str]) -> list[str] | None:
-    """The pages of one set of minutes: from the first page headed as this
+def _minutes_run(pages: list[str], body: str, day: str, bodies: list[str]) -> list[int] | None:
+    """The pages (counted from 0) of one set of minutes: from the first page headed as this
     body's minutes of `day`, through the pages headed the same (Rothschild
     heads every page) or not headed at all (Rib Mountain heads the first),
     to the page the meeting adjourns on. [] when no page is headed so; None
@@ -387,17 +388,18 @@ def _minutes_run(pages: list[str], body: str, day: str, bodies: list[str]) -> li
     for n in range(mine.index(True), len(pages)):
         if not (mine[n] or (heads[n] is None and not ended)):
             break
-        run.append(pages[n])
+        run.append(n)
         ended = ended or bool(_ENDS.search(pages[n]))
-    text = "\n".join(run)
+    text = "\n".join(pages[n] for n in run)
     whole = _OPENS.search(text) and _ENDS.search(text) and len(run) <= PACKET_RUN_PAGES
     return run if whole else None
 
 
-_packets: dict[str, tuple[list[str], bool]] = {}      # one packet holds several bodies' minutes
+_packets: dict[str, tuple[list[str], list[bool]]] = {}      # one packet holds several bodies' minutes
 
 
-def _read_packet(url: str) -> tuple[list[str], bool]:
+def _read_packet(url: str) -> tuple[list[str], list[bool]]:
+    """A packet's first pages and, for each, whether it was read off a scan."""
     if url not in _packets:
         r = requests.get(url, headers=_HEADERS, timeout=120)
         r.raise_for_status()
@@ -463,7 +465,7 @@ def draft_minutes(agendas_cfg: dict, doc_url: str) -> str | None:
             continue
         when = date.fromisoformat(nxt["date"])
         note = draft_minutes_note(f"{_MONTHS[when.month - 1]} {when.day}, {when.year}")
-        return "\n".join(([SCAN_NOTE] if scanned else []) + [note] + mine)
+        return "\n".join(([SCAN_NOTE] if any(scanned[n] for n in mine) else []) + [note] + [pages[n] for n in mine])
     return None
 
 

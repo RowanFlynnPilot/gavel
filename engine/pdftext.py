@@ -75,25 +75,26 @@ def _read_page(program: str, page, image: Path) -> str | None:
     return done.stdout
 
 
-def pdf_pages(data: bytes, max_pages: int) -> tuple[list[str], bool]:
+def pdf_pages(data: bytes, max_pages: int) -> tuple[list[str], list[bool]]:
     """The text of a PDF's first `max_pages` pages, one string a page, and
-    whether any of it was read off a scan. A page with no text layer is read
+    for each page whether it was read off a scan. A page with no text layer is read
     by Tesseract; without Tesseract, or when it fails, that page is "". For
     a meeting packet, where one part of a long file is wanted and `pdf_text`'s
     all-or-nothing reading does not fit."""
     if b"%PDF" not in data[:10]:
-        return [], False
+        return [], []
     import pdfplumber
     program = tesseract()
-    pages, scanned = [], False
+    pages, scanned = [], []
     with pdfplumber.open(io.BytesIO(data)) as pdf, tempfile.TemporaryDirectory() as tmp:
         for n, page in enumerate(pdf.pages[:max_pages]):
-            text = (page.extract_text() or "").strip()
+            text, scan = (page.extract_text() or "").strip(), False
             if len(text) < MIN_TEXT_CHARS and program:
                 read = _read_page(program, page, Path(tmp) / f"page{n}.png")
                 if read and read.strip():
-                    text, scanned = read.strip(), True
+                    text, scan = read.strip(), True
             pages.append(text)
+            scanned.append(scan)
     return pages, scanned
 
 

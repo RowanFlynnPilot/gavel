@@ -440,7 +440,7 @@ class PacketMinutesTest(unittest.TestCase):
         def read_packet(packet_url):
             day = packet_url.rsplit("/", 1)[1][:10]
             self.read.append(day)
-            return packets.get(day, []), True
+            return packets.get(day, []), [True] * len(packets.get(day, []))
 
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(revize, "PACKETS_READ", Path(tmp) / "packets_read.json"), \
@@ -488,7 +488,7 @@ class PacketMinutesTest(unittest.TestCase):
                     mock.patch.object(revize, "PACKETS_READ", Path(tmp) / "p.json"), \
                     mock.patch.object(revize, "_rows", lambda c: iter(rows)), \
                     mock.patch.object(revize, "_document_text", lambda u: AGENDA_NOV_23 if "2026-11-23" in u else None), \
-                    mock.patch.object(revize, "_read_packet", lambda u: ([page], True)):
+                    mock.patch.object(revize, "_read_packet", lambda u: ([page], [True])):
                 return revize.draft_minutes(cfg, rows[-1]["url"])
         self.assertIn("Call to Order", found({**CFG, "packet_minutes": ["Village Board"]}))
         self.assertIsNone(found(CFG), "its own packets only, and it posts none")
@@ -530,13 +530,13 @@ class PacketMemosTest(unittest.TestCase):
     PRICES = "Lighting Testing Fee " + "Photocopies ........ssccssssssssesnssrseesnssensesseessessneeseesnen 25 cents " * 20
     TABLE = "TAX LEVY 2026 2027 CHANGE " + "$4,000,000 | 3.5% | 1,234,567 | 89.0 | 12/31 | " * 30
 
-    def text(self, pages, cfg=None, scanned=True):
+    def text(self, pages, cfg=None, scanned=None):
         rows = [{"record": "4", "date": "2026-12-14", "name": "Village Board", "body": "Village Board", "held": True,
                  "agenda": "https://v.example/a.pdf", "packet": "https://v.example/p.pdf", "minutes": None,
                  "url": "https://v.example/a.pdf#rz4"}]
         with mock.patch.object(revize, "_rows", lambda c: iter(rows)), \
                 mock.patch.object(revize, "_document_text", lambda u: self.AGENDA), \
-                mock.patch.object(revize, "_read_packet", lambda u: (pages, scanned)) as self.read:
+                mock.patch.object(revize, "_read_packet", lambda u: (pages, scanned or [True] * len(pages))) as self.read:
             return revize.fetch_agenda_text(cfg if cfg is not None else {"packet_memos": True}, rows[0]["url"])
 
     def test_memos_follow_the_agenda_and_minutes_tables_and_the_agenda_again_do_not(self):
@@ -569,6 +569,11 @@ class PacketMemosTest(unittest.TestCase):
         after = self.text([first, second, self.MEMO]).split(textutil.PACKET_NOTE)[1]
         self.assertNotIn("plow truck", after)
         self.assertIn("Staff recommend raising", after)
+
+    def test_the_scan_note_goes_only_with_memos_that_were_scans(self):
+        pages = [self.AGENDA, self.MEMO, self.TABLE]
+        self.assertFalse(pdftext.was_scanned(self.text(pages, scanned=[False, False, True])), "only a left-out page was a scan")
+        self.assertTrue(pdftext.was_scanned(self.text(pages, scanned=[False, True, False])))
 
     def test_memos_are_capped(self):
         text = self.text([self.MEMO] * 60)
@@ -618,8 +623,7 @@ class OwnPacketMinutesTest(unittest.TestCase):
         return revize._minutes_run(pages, "Public Safety Committee", "2026-11-17", self.BODIES)
 
     def test_the_run_goes_from_the_headed_page_to_adjournment_and_no_further(self):
-        self.assertEqual(self.run_of(["agenda ... adjourn", self.FIRST, self.MIDDLE, self.LAST, self.MEMO]),
-                         [self.FIRST, self.MIDDLE, self.LAST])
+        self.assertEqual(self.run_of(["agenda ... adjourn", self.FIRST, self.MIDDLE, self.LAST, self.MEMO]), [1, 2, 3])
 
     def test_a_run_with_no_end_or_no_such_heading_is_not_taken(self):
         self.assertIsNone(self.run_of([self.FIRST, self.MIDDLE]), "the adjournment is past what was read")
@@ -640,10 +644,10 @@ class OwnPacketMinutesTest(unittest.TestCase):
                 mock.patch.object(revize, "PACKETS_READ", Path(tmp) / "p.json"), \
                 mock.patch.object(revize, "_rows", lambda c: iter(rows)), \
                 mock.patch.object(revize, "_document_text", lambda u: agenda), \
-                mock.patch.object(revize, "_read_packet", lambda u: (["agenda", self.FIRST, self.MIDDLE, self.LAST, self.MEMO], False)):
+                mock.patch.object(revize, "_read_packet", lambda u: (["agenda", self.FIRST, self.MIDDLE, self.LAST, self.MEMO], [False, False, False, False, True])):
             text = revize.draft_minutes(self.CFG, rows[1]["url"])
         self.assertTrue(textutil.is_draft_minutes(text))
-        self.assertFalse(pdftext.was_scanned(text), "typed pages carry no scan note")
+        self.assertFalse(pdftext.was_scanned(text), "typed minutes carry no scan note, whatever else in the packet is a scan")
         self.assertIn("January 5, 2027 meeting", text)
         self.assertIn("Tunnel Cameras", text)
         self.assertNotIn("ISSUES", text)

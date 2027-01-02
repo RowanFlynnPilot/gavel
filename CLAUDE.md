@@ -347,7 +347,8 @@ Anything else is a `[hold]` line and no change: Rothschild's clerk headed
 the Nov. 23, 2026 minutes "November 9". The first `PACKET_MAX_PAGES` (30)
 are read, by Tesseract where a page is a scan (`pdftext.pdf_pages`), once
 per posted file: `data/packets_read.json` keeps what each held. The text is
-led by `textutil.draft_minutes_note`; the summary's sidecar gets `_draft`,
+led by `textutil.draft_minutes_note`, and by `SCAN_NOTE` only when the pages
+taken were themselves scans; the summary's sidecar gets `_draft`,
 the record `draftMinutes`, and readers are told the minutes were a draft
 the board had not yet accepted. When the accepted minutes are posted the
 summary is written once more from those, and the mark goes.
@@ -359,7 +360,7 @@ and tables; at most `PACKET_MEMO_CHARS`, 20,000), under
 `textutil.PACKET_NOTE`, which tells the model they are background and not
 decisions. The agenda summary reads up to `AGENDA_WITH_PACKET_CHARS` (26,000)
 of such a text, where a bare agenda gets 12,000. The summary and preview
-carry the scanned mark when the packet was a scan. A packet that can't be
+carry the scanned mark only when the memo pages used were scans. A packet that can't be
 read leaves the agenda alone.
 
 ## Agenda times
