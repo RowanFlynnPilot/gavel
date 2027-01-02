@@ -533,7 +533,7 @@
         "base": "https://kronenwetter-wi.municodemeetings.com",
         "blob_base": "https://mccmeetings.blob.core.usgovcloudapi.net/krnwtrwi-pubu",
         "id_prefix": "kw",
-        "minutes_upgrade_window_days": 45,
+        "minutes_upgrade_window_days": 75,
         "days_ahead": 60
       },
       "title_strip_patterns": [],
@@ -984,7 +984,10 @@
         "Barb Newton (Trustee)"
       ],
       "calendar_url": "https://www.ribmountainwi.gov/government/meetings/index.php",
-      "expected_lag_days": 45
+      "expected_lag_days": 45,
+      "lag_days_by_body": {
+        "Public Safety Committee": 75
+      }
     },
     {
       "key": "stettin",
@@ -1037,7 +1040,8 @@
       "calendar_url": "https://townofstettin.org/calendar",
       "expected_lag_days": 45,
       "lag_days_by_body": {
-        "special town meeting": 120
+        "special town meeting": 120,
+        "budget hearing": 120
       }
     },
     {
