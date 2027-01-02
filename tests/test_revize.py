@@ -500,10 +500,13 @@ class PacketMinutesTest(unittest.TestCase):
         self.assertIn("Carried 7:0", text)
         self.assertNotIn("Planning and Zoning", text)
 
-    def test_minutes_with_a_page_missing_in_the_middle_are_not_taken(self):
-        first = HEAD.format("November 9, 2026") + "1. Call to Order."
+    def test_a_page_whose_heading_was_not_read_stays_in_its_minutes(self):
+        first = HEAD.format("November 9, 2026") + "1. Call to Order. Motion to adjourn to closed session."
         last = HEAD.format("November 9, 2026") + "Meeting adjourned."
-        self.assertIsNone(self.find("2", {"2026-11-23": [first, "a page whose heading was not read", last]}))
+        text = self.find("2", {"2026-11-23": [first, "a page whose heading was not read", last, "Memo: fees"]})
+        self.assertIn("a page whose heading was not read", text)
+        self.assertIn("Meeting adjourned", text)
+        self.assertNotIn("Memo: fees", text)
 
     def test_minutes_missing_a_page_are_not_taken(self):
         pages = [HEAD.format("November 9, 2026") + "8. Motion to Reconvene. Meeting adjourned at 9:35 p.m."]
@@ -522,7 +525,8 @@ class PacketMemosTest(unittest.TestCase):
     MEMO = ("To: Village Board. From: Administrator. Staff recommend raising the building permit fee because the "
             "inspection contract costs more next year. The finance committee looked at three neighboring villages "
             "before settling on the proposed amounts, which would bring in about nine thousand dollars. ") * 3
-    MINUTES = HEAD.format("November 23, 2026") + "1. Call to Order. Motion carried seven to zero on everything. " * 12
+    MINUTES = (HEAD.format("November 23, 2026") + "1. Call to Order. Motion carried seven to zero on everything. " * 12
+               + "Meeting adjourned at 9:35 p.m.")
     PRICES = "Lighting Testing Fee " + "Photocopies ........ssccssssssssesnssrseesnssensesseessessneeseesnen 25 cents " * 20
     TABLE = "TAX LEVY 2026 2027 CHANGE " + "$4,000,000 | 3.5% | 1,234,567 | 89.0 | 12/31 | " * 30
 
@@ -559,9 +563,90 @@ class PacketMemosTest(unittest.TestCase):
                 mock.patch.object(revize, "_read_packet", rows_fail):
             self.assertEqual(revize.fetch_agenda_text({"packet_memos": True}, "https://v.example/a.pdf#rz4"), self.AGENDA)
 
+    def test_minutes_headed_on_their_first_page_only_are_left_out_to_their_adjournment(self):
+        first = HEAD.format("November 23, 2026") + "1. Call to Order. The board took up the levy. " * 12
+        second = "The trustees voted seven to zero to buy the plow truck from the county. " * 10 + "Meeting adjourned."
+        after = self.text([first, second, self.MEMO]).split(textutil.PACKET_NOTE)[1]
+        self.assertNotIn("plow truck", after)
+        self.assertIn("Staff recommend raising", after)
+
     def test_memos_are_capped(self):
         text = self.text([self.MEMO] * 60)
         self.assertLessEqual(len(text.split(textutil.PACKET_NOTE)[1]), revize.PACKET_MEMO_CHARS + 2)
+
+
+class OwnPacketMinutesTest(unittest.TestCase):
+    """Rib Mountain: each body's own next packet, the first page headed, the rest not."""
+    BODIES = ["Village Board", "Plan Commission", "Park Commission", "Finance & Economic Committee",
+              "Public Safety Committee", "Pedestrian & Bicycle Safety Subcommittee", "Tourism Commission"]
+    CFG = {"packet_minutes": True, "pages": [{"body": b, "url": "u"} for b in BODIES]}
+
+    def test_listings_by_date_in_words_or_figures(self):
+        for agenda, day in (("3. Discussion and Action on Minutes of the 12/15/2026 Regular Meeting 4.", "2026-12-15"),
+                            ("4) Discussion and Action on the Minutes of the 11/17/26 Safety Committee Meeting", "2026-11-17"),
+                            ("3) Discussion and Action on the Minutes of the November 11, 2026, Regular Meeting", "2026-11-11"),
+                            ("4) Discussion and Action on Minutes of August 20, 2026 5) Reports", "2026-08-20")):
+            self.assertTrue(revize.minutes_listed(agenda, "Village Board", day, self.BODIES, own=True), agenda)
+            self.assertFalse(revize.minutes_listed(agenda, "Village Board", "2026-10-01", self.BODIES, own=True))
+        self.assertFalse(revize.minutes_listed("Minutes of the 12/15/2026 Regular Meeting", "Park Commission",
+                                               "2026-12-15", self.BODIES), "on another body's agenda the body must be named")
+
+    def test_headings(self):
+        for head, body, day in (
+                ("Village Board of Trustees Meeting Minutes December 15, 2026 Call to Order", "Village Board", "2026-12-15"),
+                ("VILLAGE OF RIB MOUNTAIN PLANNING COMMISSION MEETING MINUTES November 11th, 2026 Call to Order", "Plan Commission", "2026-11-11"),
+                ("Rib Mountain Park Commission November 9, 2026 Meeting Minutes Call to Order", "Park Commission", "2026-11-09"),
+                ("Finance & Economic Committee Meeting Minutes September 29, 2026 Call to Order", "Finance & Economic Committee", "2026-09-29"),
+                ("VILLAGE OF RIB MOUNTAIN Public Safety Committee Meeting November 17, 2026 Call to Order -Roll Call", "Public Safety Committee", "2026-11-17"),
+                ("VILLAGE OF RIB MOUNTAIN Tourism Commission - Meeting Minutes June 2, 2026 Call to Order", "Tourism Commission", "2026-06-02")):
+            words, found = revize.minutes_headed(head)
+            self.assertEqual(found, day, head)
+            self.assertTrue(revize._belongs(words, body, self.BODIES), head)
+            self.assertEqual([b for b in self.BODIES if revize._belongs(words, b, self.BODIES)], [body], head)
+        self.assertIsNone(revize.minutes_headed(
+            "P S C UBLIC AFETY OMMITTEE OFFICIAL NOTICE & AGENDA THIS AGENDA SHALL SERVE AS NOTICE FOR THE REGULAR MEETING "
+            "January 5, 2027 1) Call to Order"), "an agenda is not minutes")
+        self.assertIsNone(revize.minutes_headed("ITEM: Stop Sign. At the November 11th Public Safety meeting, the committee"))
+
+    FIRST = ("VILLAGE OF RIB MOUNTAIN Public Safety Committee Meeting November 17, 2026 Call to Order -Roll Call "
+             "The Regular Meeting was called to order. Motion to adjourn to closed session carried.")
+    MIDDLE = "Discussion and Recommendation on Tunnel Cameras. Motion carried 5-0."
+    LAST = "Future agenda items. Motion by A/B to adjourn at 6:40 p.m. Carried."
+    MEMO = "ITEM: Ordinance Prohibiting Pedestrian Activities ISSUES: many complaints"
+
+    def run_of(self, pages):
+        return revize._minutes_run(pages, "Public Safety Committee", "2026-11-17", self.BODIES)
+
+    def test_the_run_goes_from_the_headed_page_to_adjournment_and_no_further(self):
+        self.assertEqual(self.run_of(["agenda ... adjourn", self.FIRST, self.MIDDLE, self.LAST, self.MEMO]),
+                         [self.FIRST, self.MIDDLE, self.LAST])
+
+    def test_a_run_with_no_end_or_no_such_heading_is_not_taken(self):
+        self.assertIsNone(self.run_of([self.FIRST, self.MIDDLE]), "the adjournment is past what was read")
+        self.assertIsNone(self.run_of([self.FIRST] + [self.MIDDLE] * 12 + [self.LAST]), "too long to be one meeting")
+        self.assertEqual(self.run_of([self.MIDDLE, self.LAST, self.MEMO]), [])
+        other = self.FIRST.replace("November 17", "September 1")
+        self.assertEqual(self.run_of([other, self.LAST]), [], "another meeting's minutes")
+
+    def test_draft_minutes_from_the_bodys_own_next_packet(self):
+        def row(record, day):
+            return {"record": record, "date": day, "name": "Public Safety Committee Regular Meeting",
+                    "body": "Public Safety Committee", "held": True, "agenda": f"https://v.example/{day} a.pdf",
+                    "packet": f"https://v.example/{day} p.pdf", "minutes": None, "url": f"https://v.example/{day} a.pdf#rz{record}"}
+        rows = [row("2", "2027-01-05"), row("1", "2026-11-17")]
+        agenda = "4) Discussion and Action on the Minutes of the 11/17/26 Safety Committee Meeting 5) Ordinance"
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(revize, "PACKETS_READ", Path(tmp) / "p.json"), \
+                mock.patch.object(revize, "_rows", lambda c: iter(rows)), \
+                mock.patch.object(revize, "_document_text", lambda u: agenda), \
+                mock.patch.object(revize, "_read_packet", lambda u: (["agenda", self.FIRST, self.MIDDLE, self.LAST, self.MEMO], False)):
+            text = revize.draft_minutes(self.CFG, rows[1]["url"])
+        self.assertTrue(textutil.is_draft_minutes(text))
+        self.assertFalse(pdftext.was_scanned(text), "typed pages carry no scan note")
+        self.assertIn("January 5, 2027 meeting", text)
+        self.assertIn("Tunnel Cameras", text)
+        self.assertNotIn("ISSUES", text)
 
 
 if __name__ == "__main__":

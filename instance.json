@@ -892,6 +892,7 @@
       "agendas": {
         "adapter": "revize",
         "portal": "https://www.ribmountainwi.gov/government/meetings/index.php",
+        "packet_minutes": true,
         "pages": [
           {
             "body": "Village Board",

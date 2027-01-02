@@ -33,8 +33,9 @@ fallback rule that covers it.
 minutes six weeks or more after a meeting but puts the draft, up for
 approval, in the packet of the body's next meeting or two. `draft_minutes`
 takes a meeting's draft from there, and only when two things agree: the later
-meeting's agenda lists minutes of this body for this date, and pages of that
-meeting's packet are headed as this body's minutes of this date. `true`
+meeting's agenda lists minutes of this body for this date (on the body's own
+agenda, minutes of this date), and pages of that meeting's packet are headed
+as this body's minutes of this date. `true`
 looks in the body's own later packets; a list names bodies whose packets
 are looked in as well, because they approve other bodies' minutes. The clerk's
 page heading has carried the wrong date (the Nov. 23, 2026 minutes were
@@ -248,10 +249,15 @@ def _memo_pages(pages: list[str], agenda: str) -> list[str]:
     for approval (another meeting's outcomes, which must not be read as
     this one's), nor a table or chart a scan turned into noise."""
     on_agenda = set(_PLAIN_WORD.findall(agenda.lower()))
-    out = []
+    out, in_minutes = [], False
     for page in pages:
+        # Minutes headed on their first page only run on to their adjournment.
+        in_minutes = bool(minutes_headed(page)) or in_minutes
+        if in_minutes:
+            in_minutes = not _ENDS.search(page)
+            continue
         words = _PLAIN_WORD.findall(page.lower())
-        if len(page) < MEMO_MIN_CHARS or len(words) < 60 or minutes_headed(page):
+        if len(page) < MEMO_MIN_CHARS or len(words) < 60:
             continue
         if sum(w in on_agenda for w in words) / len(words) > 0.85:
             continue                    # the agenda's own pages
@@ -280,19 +286,34 @@ def fetch_minutes_text(agendas_cfg: dict, doc_url: str) -> str | None:
 PACKET_MAX_PAGES = 30       # minutes up for approval sit right after the agenda
 PACKET_LOOK_AHEAD = 3       # how many of the body's later meetings to look in
 PACKETS_READ = DATA_DIR / "packets_read.json"
+PACKET_RUN_PAGES = 12       # no set of minutes is longer; a longer run has lost its end
 _MONTHS = ("January February March April May June July August September October November December").split()
 _LONG_DATE = (r"(January|February|March|April|May|June|July|August|September|October|November|December)"
-              r"\s+(\d{1,2})\s*,?\s*(\d{4})")
-_LISTED = re.compile(r"(?is)([^:;]{0,160}?)\bminutes\s+of\s+" + _LONG_DATE)
-# A page of minutes opens with the body, then "MINUTES" and the date, or (the
-# clerk's template) the date and "Accepted:". A scan leaves a few stray
-# characters between them ("MINUTES iy: November 9, 2026").
-_HEADED = re.compile(r"(?is)^(.{0,300}?)(?:\bminutes\b.{0,15}?" + _LONG_DATE + r"|" + _LONG_DATE + r".{0,6}?\baccepted\b)")
-_WHOLE = (re.compile(r"(?i)call(?:ed)?\s+to\s+order"), re.compile(r"(?i)adjourn"))
+              r"\s+(\d{1,2})(?:st|nd|rd|th)?\s*,?\s*(\d{4})")
+_ANY_DATE = r"(?:" + _LONG_DATE + r"|(\d{1,2})/(\d{1,2})/(\d{2}|\d{4})\b)"
+# "Village Board Meeting Minutes of November 9, 2026" (Rothschild) and
+# "Minutes of the 11/17/26 Safety Committee Meeting" (Rib Mountain).
+_LISTED = re.compile(r"(?is)([^:;]{0,160}?)\bminutes\s+of\s+(?:the\s+)?" + _ANY_DATE)
+# A page of minutes opens with the body, then "MINUTES" and the date, or the
+# date and then "Accepted:", "Meeting Minutes" or "Call to Order". A scan
+# leaves a few stray characters between them ("MINUTES iy: November 9, 2026").
+_HEADED = re.compile(r"(?is)^(.{0,300}?)(?:\bminutes\b.{0,15}?" + _LONG_DATE + r"|" + _LONG_DATE
+                     + r".{0,20}?\b(?:accepted|meeting\s+minutes|call\s+to\s+order)\b)")
+_OPENS = re.compile(r"(?i)call(?:ed)?\s+to\s+order")
+# The end of a meeting, not "adjourn to closed session" in the middle of one.
+_ENDS = re.compile(r"(?i)adjourn(?![^.]{0,60}closed\s+session)")
 
 
 def _iso(month: str, day: str, year: str) -> str:
     return f"{int(year):04d}-{_MONTHS.index(month.title()) + 1:02d}-{int(day):02d}"
+
+
+def _day(parts) -> str:
+    """The date of an _ANY_DATE match's six groups: long, or month/day/year."""
+    if parts[0]:
+        return _iso(*parts[:3])
+    month, day, year = (int(x) for x in parts[3:])
+    return f"{year + 2000 if year < 100 else year:04d}-{month:02d}-{day:02d}"
 
 
 _KIND = {"committee", "commission"}
@@ -309,21 +330,32 @@ def _identity(body: str, bodies: list[str]) -> set[str]:
     return name_tokens(body) if alike or not short else short
 
 
+def _said(word: str, words: set[str]) -> bool:
+    """A body's word, or a longer or shorter form of it: the Plan Commission's
+    minutes are headed "Planning Commission"."""
+    return any(w == word or (min(len(w), len(word)) >= 4 and (w.startswith(word) or word.startswith(w)))
+               for w in words)
+
+
 def _belongs(words: set[str], body: str, bodies: list[str]) -> bool:
     """True when `words` (an agenda entry, a page heading) name this body
     and no other; two bodies only when they say "Joint"."""
-    named = [b for b in bodies if _identity(b, bodies) <= words]
+    named = [b for b in bodies if all(_said(w, words) for w in _identity(b, bodies))]
     return body in named and (len(named) == 1 or "joint" in words)
 
 
-def minutes_listed(agenda_text: str, body: str, day: str, bodies: list[str]) -> bool:
-    """True when an agenda lists this body's minutes of `day` for approval:
-    "... Village Board Meeting Minutes of November 9, 2026 ...". The words
-    between the entry before it and "Minutes of" must name the body."""
+def minutes_listed(agenda_text: str, body: str, day: str, bodies: list[str], own: bool = False) -> bool:
+    """True when an agenda lists this body's minutes of `day` for approval.
+    On another body's agenda the words before "Minutes of" must name the
+    body ("... Village Board Meeting Minutes of November 9, 2026 ..."); on
+    the body's own (`own`) the date is enough ("Minutes of the 12/15/2026
+    Regular Meeting"), and the packet's heading settles whose they are."""
     for m in _LISTED.finditer(agenda_text or ""):
+        if _day(m.groups()[1:]) != day:
+            continue
         # One entry of a list: what follows the year of the entry before it.
         named = re.split(r"\b\d{4}\b", m.group(1))[-1]
-        if _iso(*m.group(2, 3, 4)) == day and _belongs(name_tokens(named), body, bodies):
+        if own or _belongs(name_tokens(named), body, bodies):
             return True
     return False
 
@@ -331,13 +363,35 @@ def minutes_listed(agenda_text: str, body: str, day: str, bodies: list[str]) -> 
 def minutes_headed(page_text: str) -> tuple[set[str], str] | None:
     """(the words of the heading, the date) of a page headed as minutes:
     "VILLAGE OF ROTHSCHILD Joint WATER UTILITY COMMISSION and VILLAGE BOARD
-    MEETING MINUTES November 9, 2026". The municipality's own name is not
-    part of the body's. None for any other page."""
+    MEETING MINUTES November 9, 2026", "Rib Mountain Park Commission
+    November 9, 2026 Meeting Minutes". The municipality's own name is not
+    part of the body's. None for any other page, an agenda included."""
     m = _HEADED.search((page_text or "").replace(SCAN_NOTE, "")[:600])
-    if not m:
+    if not m or re.search(r"(?i)\bagenda\b", m.group(1)):
         return None
     when = m.group(2, 3, 4) if m.group(2) else m.group(5, 6, 7)
     return name_tokens(_PLACE.sub(" ", m.group(1))), _iso(*when)
+
+
+def _minutes_run(pages: list[str], body: str, day: str, bodies: list[str]) -> list[str] | None:
+    """The pages of one set of minutes: from the first page headed as this
+    body's minutes of `day`, through the pages headed the same (Rothschild
+    heads every page) or not headed at all (Rib Mountain heads the first),
+    to the page the meeting adjourns on. [] when no page is headed so; None
+    when the run has no call to order, no adjournment, or runs too long."""
+    heads = [minutes_headed(p) for p in pages]
+    mine = [bool(h) and h[1] == day and _belongs(h[0], body, bodies) for h in heads]
+    if not any(mine):
+        return []
+    run, ended = [], False
+    for n in range(mine.index(True), len(pages)):
+        if not (mine[n] or (heads[n] is None and not ended)):
+            break
+        run.append(pages[n])
+        ended = ended or bool(_ENDS.search(pages[n]))
+    text = "\n".join(run)
+    whole = _OPENS.search(text) and _ENDS.search(text) and len(run) <= PACKET_RUN_PAGES
+    return run if whole else None
 
 
 _packets: dict[str, tuple[list[str], bool]] = {}      # one packet holds several bodies' minutes
@@ -378,7 +432,8 @@ def draft_minutes(agendas_cfg: dict, doc_url: str) -> str | None:
     later = sorted((r for r in rows if r["body"] in where and r["date"] > row["date"]
                     and r["held"] and r["agenda"] and r["packet"]), key=lambda r: r["date"])
     for nxt in later[:PACKET_LOOK_AHEAD]:
-        if not minutes_listed(_document_text(nxt["agenda"]) or "", row["body"], row["date"], bodies):
+        if not minutes_listed(_document_text(nxt["agenda"]) or "", row["body"], row["date"], bodies,
+                              own=nxt["body"] == row["body"]):
             continue
         read = _packets_read()
         known = read.get(nxt["packet"])
@@ -396,15 +451,13 @@ def draft_minutes(agendas_cfg: dict, doc_url: str) -> str | None:
         read[nxt["packet"]]["minutes"] = [[h.split(), d] for h, d in read[nxt["packet"]]["minutes"]]
         PACKETS_READ.parent.mkdir(parents=True, exist_ok=True)
         PACKETS_READ.write_text(json.dumps(read, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-        at = [n for n, (h, _) in enumerate(headed)
-              if h and h[1] == row["date"] and _belongs(h[0], row["body"], bodies)]
-        mine = [pages[n] for n in at]
-        if not mine:
+        mine = _minutes_run(pages, row["body"], row["date"], bodies)
+        if mine == []:
             print(f"  [hold]  {row['name']} on {row['date']}: the {nxt['date']} agenda lists its minutes, but "
                   f"no page of that packet is headed as them; a person should look")
             continue
-        if at != list(range(at[0], at[-1] + 1)) or not all(mark.search("\n".join(mine)) for mark in _WHOLE):
-            # A page whose heading was misread is missing: part of a meeting is not its record.
+        if mine is None:
+            # Part of a meeting is not its record.
             print(f"  [hold]  {row['name']} on {row['date']}: the {nxt['date']} packet has its minutes, but the "
                   f"pages read are not one run from the call to order to adjournment; a person should look")
             continue
