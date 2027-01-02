@@ -76,7 +76,8 @@ class ListRecentTest(unittest.TestCase):
         ]
         upcoming = [{"id": 2726, "title": "City Council Meeting", "dateTime": "2026-10-19T18:30:00", "documentList": agenda}]
         responses = {"ListArchivedMeetings?year=2026": archived, "ListUpcomingMeetings": upcoming}
-        get = lambda url, **kw: _Response(data=responses[url.rsplit("/", 1)[-1]])
+        # The archive is asked for year by year through today's: a later year has nothing.
+        get = lambda url, **kw: _Response(data=responses.get(url.rsplit("/", 1)[-1], []))
         with mock.patch("engine.adapters.primegov.requests.get", side_effect=get):
             rows = primegov.list_recent({"client": "cityofoviedo"}, SINCE)
         self.assertEqual([r["id"] for r in rows], ["2726"], "once, without the Spanish copy, the older meeting or the one with no agenda")
